@@ -11,6 +11,7 @@ import { framePolicy } from "./frame-policy.js";
 import { drawingSvg, drawingDescription, isSourceOperation } from "./drawing.js";
 import { byLatestActivity } from "./comment-order.js";
 import { createComparisonView } from './comparison-ui.js';
+import { DrawingHistory, drawingSnapshot, drawingHistoryShortcut, isHistoryInput } from './drawing-history.js';
 
 /**
  * True when an "Enter" keydown is really an IME confirming its composition
@@ -53,6 +54,9 @@ const state = {
 };
 
 // ------------------------------------------------------------------- server
+let historyStorage = null;
+try { historyStorage = sessionStorage; } catch {}
+const drawingHistory = new DrawingHistory(historyStorage);
 
 async function api(path, options) {
   const res = await fetch(path, {
@@ -219,6 +223,8 @@ function render() {
 
   const comments = page.comments || [];
   const edits = page.edits || [];
+  const historyEntries = drawingHistory.open(state.key, comments);
+  $('editList').setAttribute('aria-busy', String(state.drawingPending > 0));
   toFrame({ type: "eh:drawing-state", comments });
   $("textMode").setAttribute("aria-pressed", String(!state.drawingMode));
   $("drawingMode").setAttribute("aria-pressed", String(state.drawingMode));
@@ -361,12 +367,36 @@ function render() {
 
   // --- your edits
   const box = $("editsBox");
-  box.hidden = edits.length === 0;
-  if (edits.length) {
-    $("editCount").textContent = String(edits.length);
-    const rows = $("editList");
-    rows.textContent = "";
+  const rows = $('editList');
+  rows.replaceChildren();
+  box.hidden = edits.length + historyEntries.length === 0;
+  $("revert").hidden = edits.length === 0;
+  $("saveLine").hidden = edits.length === 0;
+  if (edits.length || historyEntries.length) {
+    $("editCount").textContent = String(edits.length + historyEntries.length);
     const LIMIT = 5;
+    for (const entry of [...historyEntries].reverse()) {
+      const row = document.createElement('div');
+      row.className = `edit-row drawing-history-row${entry.undone ? ' undone' : ''}`;
+      row.dataset.historyId = entry.id;
+      const label = document.createElement('span');
+      label.className = 'label';
+      const sample = entry.changes[0];
+      label.textContent = sample.after ? drawingDescription(sample.after.drawing) : `Remove ${drawingDescription(sample.before.drawing)}`;
+      if (entry.changes.length > 1) label.textContent += ` · ${entry.changes.length} components`;
+      label.title = label.textContent;
+      const status = document.createElement('span');
+      status.className = 'kind';
+      status.textContent = entry.undone ? 'undone' : 'changed';
+      const button = document.createElement('button');
+      const direction = entry.undone ? 'redo' : 'undo';
+      button.type = 'button'; button.className = 'row-undo';
+      button.textContent = entry.undone ? 'Redo' : 'Undo';
+      button.disabled = state.drawingPending > 0 || !drawingHistory.can(state.key, entry, direction);
+      button.title = button.disabled ? 'Undo later changes to this component first' : `${button.textContent} this change`;
+      button.addEventListener('click', () => historyStep(direction, entry.id));
+      row.append(label, status, button); rows.append(row);
+    }
     const shown = state.editsExpanded ? edits : edits.slice(0, LIMIT);
     for (const edit of shown) {
       const row = document.createElement("div");
@@ -570,6 +600,10 @@ function editComment(card, body, comment) {
         body: JSON.stringify({ feedback }),
       });
       state.page = result.page;
+      if (comment.kind === 'drawing' && !comment.sent) {
+        const saved = result.page.comments.find(c => c.id === comment.id);
+        if (saved) drawingHistory.record(state.key, comment, saved, 'draft_' + crypto.randomUUID());
+      }
       if (result.delivery === "updated-pending") toast("Updated the feedback waiting for your agent");
       else if (result.delivery === "resend") {
         state.sent = false;
@@ -753,6 +787,9 @@ function queueDrawing(msg) {
   drawingChain = drawingChain.then(async () => {
     try {
       const targetId = drawingIds.get(msg.id) || msg.id;
+      const beforePage = key === state.key ? state.page : await api(pageUrl(key, state.sessionId));
+      drawingHistory.open(key, beforePage.comments);
+      const before = beforePage.comments.find(c => c.id === targetId);
       const anchored = ref => ref?.drawingId ? { ...ref, drawingId: drawingIds.get(ref.drawingId) || ref.drawingId } : ref;
       const connection=c=>({...c,from:anchored(c.from),to:anchored(c.to)});
       const drawing = { ...msg.drawing, start: anchored(msg.drawing.start), end: anchored(msg.drawing.end),
@@ -763,6 +800,7 @@ function queueDrawing(msg) {
       });
       const saved = result.page.comments.find(c => c.clientId === msg.draftId);
       if (saved) drawingIds.set(msg.draftId, saved.id);
+      if (saved) drawingHistory.record(key, before?.id === saved.id && !before.sent ? before : null, saved, msg.historyGroup || msg.draftId);
       if (key === state.key) {
         state.page = result.page;
         state.sent = false;
@@ -789,21 +827,39 @@ function configureDrawingMode(enabled, tool = state.drawingTool) {
   render();
 }
 
-async function removeDrawing(id) {
-  await drawingChain;
-  id = drawingIds.get(id) || id;
-  const comment = state.page.comments.find((c) => c.id === id);
-  if (!comment || comment.kind !== "drawing" || comment.sent) return;
-  try {
-    state.page = (await api(`/api/page/${state.key}/comment/${id}`, { method: "DELETE" })).page;
-    state.sent = false;
-    render();
-  } catch (err) { toast(err.message); }
+function removeDrawing(id, group = 'draft_' + crypto.randomUUID()) {
+  const key = state.key;
+  state.drawingPending += 1; render();
+  drawingChain = drawingChain.then(async () => {
+    id = drawingIds.get(id) || id;
+    const page = key === state.key ? state.page : await api(pageUrl(key, state.sessionId));
+    const comment = page.comments.find(c => c.id === id);
+    if (!comment || comment.kind !== 'drawing' || comment.sent) return;
+    drawingHistory.open(key, page.comments);
+    const result = await api(`/api/page/${key}/drawing-history`, { method: 'POST',
+      body: JSON.stringify({ changes: [{ id, expected: drawingSnapshot(comment), restore: null }] }),
+    });
+    drawingHistory.record(key, comment, null, group);
+    if (key === state.key) { state.page = result.page; state.sent = false; }
+  }).catch(err => toast(err.message)).finally(() => { state.drawingPending -= 1; render(); });
+  return drawingChain;
 }
 
-function undoDrawing() {
-  const last = state.page?.comments.filter((c) => c.kind === "drawing" && !c.sent).at(-1);
-  if (last) return removeDrawing(last.id);
+function historyStep(direction, id) {
+  const key = state.key;
+  state.drawingPending += 1; render();
+  drawingChain = drawingChain.then(async () => {
+    const page = key === state.key ? state.page : await api(pageUrl(key, state.sessionId));
+    drawingHistory.open(key, page.comments);
+    const entry = drawingHistory.find(key, direction, id);
+    if (!entry) return;
+    const result = await api(`/api/page/${key}/drawing-history`, { method: 'POST',
+      body: JSON.stringify({ changes: drawingHistory.changes(entry, direction) }),
+    });
+    drawingHistory.applied(key, entry, direction);
+    if (key === state.key) { state.page = result.page; state.sent = false; }
+  }).catch(err => toast(err.message)).finally(() => { state.drawingPending -= 1; render(); });
+  return drawingChain;
 }
 
 window.addEventListener("message", async (event) => {
@@ -847,10 +903,13 @@ window.addEventListener("message", async (event) => {
       queueDrawing(msg);
       break;
     case "eh:drawing-undo":
-      await undoDrawing();
+      await historyStep('undo');
+      break;
+    case "eh:drawing-redo":
+      await historyStep('redo');
       break;
     case "eh:drawing-delete":
-      await removeDrawing(msg.id);
+      await removeDrawing(msg.id, msg.historyGroup);
       break;
     case "eh:anchorStatus":
       state.orphans = new Set(msg.orphaned || []);
@@ -1013,6 +1072,7 @@ $("send").addEventListener("click", async () => {
       body: JSON.stringify({ sessionId: state.sessionId, note: $("note").value.trim() }),
     });
     $("note").value = "";
+    drawingHistory.clearAll();
     replacePage(state, await api(pageUrl(state.key, state.sessionId)));
     state.sent = true;
     render();
@@ -1047,6 +1107,7 @@ $("leftoverKeep").addEventListener("click", () => {
 $("leftoverDiscard").addEventListener("click", async () => {
   try {
     await api(`/api/page/${state.key}/discard`, { method: "POST" });
+    drawingHistory.clear(state.key);
     state.leftover = null;
     await loadPage(state.key);
   } catch (err) {
@@ -1176,6 +1237,10 @@ function applyTheme(dark) {
 }
 
 document.addEventListener("keydown", (event) => {
+  const historyDirection = drawingHistoryShortcut(event);
+  if (state.drawingMode && historyDirection && !isHistoryInput(event)) {
+    event.preventDefault(); historyStep(historyDirection); return;
+  }
   const meta = event.metaKey || event.ctrlKey;
   if (meta && event.key === "Enter") {
     if (isImeCommitEnter(event)) return;
@@ -1210,6 +1275,7 @@ function connect() {
     showEnded(reason === "window_closed" ? "This tab was away too long, so the review ended. Unsent feedback is kept; reopen the page to restore or discard it." : undefined);
   });
   source.addEventListener("reload", () => {
+    drawingHistory.clear(state.key);
     const hadEdits = state.page ? state.page.edits.length : 0;
     state.reloading = true;
     state.dynamic = false;
