@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>human-review</title>
+  <link rel="stylesheet" href="/chrome.css">
+</head>
+<body data-session="__SESSION_ID__" data-token="__TOKEN__">
+  <div class="app">
+    <main class="stage">
+      <iframe
+        id="frame"
+        title="Artifact under review"
+        sandbox="allow-scripts allow-forms allow-modals"></iframe>
+      <section id="comparisonView" class="comparison-view" aria-label="Diagram comparison" hidden>
+        <div class="comparison-toolbar">
+          <label>Review round <select id="comparisonRound" aria-label="Review round"></select></label>
+          <label><input id="comparisonHighlights" type="checkbox" checked> Highlight changes</label>
+          <label><input id="comparisonSync" type="checkbox" checked> Sync scrolling</label>
+          <label>Zoom <select id="comparisonZoom" aria-label="Comparison zoom"><option value="fit">Fit</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option></select></label>
+          <span class="comparison-legend"><span class="removed">Removed</span> · <span class="added">Added</span> · <span class="changed">Changed</span></span>
+        </div>
+        <div class="comparison-panes">
+          <div class="comparison-pane"><div class="comparison-pane-head">Original <span>Before this review</span></div><div class="comparison-viewport"><div class="comparison-canvas"><iframe id="comparisonBefore" title="Original diagram, read only" sandbox="allow-scripts"></iframe></div></div></div>
+          <div class="comparison-pane"><div class="comparison-pane-head">Agent result <span id="comparisonResultState"></span></div><div class="comparison-viewport"><div class="comparison-canvas"><iframe id="comparisonAfter" title="Agent result, read only" sandbox="allow-scripts"></iframe></div></div></div>
+        </div>
+      </section>
+    </main>
+
+    <button type="button" id="handle" class="handle" title="Hide comments panel" aria-label="Hide comments panel">›</button>
+
+    <aside class="rail" id="rail">
+      <div class="rail-scroll">
+        <div class="rail-head">
+          <span class="section">Feedback</span>
+          <span class="dim" id="count">0</span>
+          <button type="button" id="theme" class="icon-btn" title="Switch chrome to dark" aria-label="Switch chrome to dark">☾</button>
+        </div>
+
+        <div class="review-modes" role="group" aria-label="Review mode">
+          <button type="button" id="textMode" aria-pressed="true">Text</button>
+          <button type="button" id="drawingMode" aria-pressed="false">Architecture</button>
+        </div>
+        <button type="button" id="comparisonToggle" class="diff-toggle" aria-pressed="false" disabled>Diff · Compare original and result</button>
+        <section id="comparisonRequests" hidden>
+          <div class="rail-head tight"><span class="section">Requests</span><span class="dim" id="comparisonProgress"></span></div>
+          <p id="comparisonStatus" class="comparison-status" role="status"></p>
+          <div id="comparisonRequestList"></div>
+          <p class="comparison-help">Click a request to locate it in both diagrams. Confirm each result below. Highlights show rendered changes; external assets use their current versions.</p>
+        </section>
+        <section id="drawingTools" class="drawing-tools" aria-label="Drawing tools" hidden>
+          <div class="tool-buttons" role="group" aria-label="Drawing tool">
+            <button type="button" data-tool="select" title="Select components to move, resize, align, space, duplicate, or delete">Select</button>
+            <button type="button" data-tool="pen">Pen</button>
+            <button type="button" data-tool="arrow">Arrow</button>
+            <button type="button" data-tool="box">Box</button>
+            <button type="button" data-tool="text">Text</button>
+          </div>
+          <div class="drawing-options">
+            <span class="drawing-option-label" id="drawingColorLabel">Color</span>
+            <div class="color-swatches" role="group" aria-labelledby="drawingColorLabel">
+              <button type="button" data-color="#1b1a16" style="--swatch:#1b1a16" aria-label="Black" title="Black" aria-pressed="false"></button>
+              <button type="button" data-color="#ffffff" style="--swatch:#ffffff" aria-label="White" title="White" aria-pressed="false"></button>
+              <button type="button" data-color="#6b7280" style="--swatch:#6b7280" aria-label="Gray" title="Gray" aria-pressed="false"></button>
+              <button type="button" data-color="#e34b39" style="--swatch:#e34b39" aria-label="Red" title="Red" aria-pressed="true"></button>
+              <button type="button" data-color="#f97316" style="--swatch:#f97316" aria-label="Orange" title="Orange" aria-pressed="false"></button>
+              <button type="button" data-color="#eab308" style="--swatch:#eab308" aria-label="Yellow" title="Yellow" aria-pressed="false"></button>
+              <button type="button" data-color="#22c55e" style="--swatch:#22c55e" aria-label="Green" title="Green" aria-pressed="false"></button>
+              <button type="button" data-color="#3b82f6" style="--swatch:#3b82f6" aria-label="Blue" title="Blue" aria-pressed="false"></button>
+              <button type="button" data-color="#8b5cf6" style="--swatch:#8b5cf6" aria-label="Purple" title="Purple" aria-pressed="false"></button>
+              <button type="button" data-color="#ec4899" style="--swatch:#ec4899" aria-label="Pink" title="Pink" aria-pressed="false"></button>
+            </div>
+            <span class="drawing-option-label" id="drawingWidthLabel">Stroke</span>
+            <div class="stroke-buttons" role="group" aria-labelledby="drawingWidthLabel">
+              <button type="button" data-width="2" aria-label="Thin stroke" title="Thin" aria-pressed="false"><span style="--stroke-width:2px"></span></button>
+              <button type="button" data-width="3" aria-label="Medium stroke" title="Medium" aria-pressed="true"><span style="--stroke-width:3px"></span></button>
+              <button type="button" data-width="6" aria-label="Thick stroke" title="Thick" aria-pressed="false"><span style="--stroke-width:6px"></span></button>
+            </div>
+            <span class="drawing-option-label" id="drawingLineLabel">Line</span>
+            <div class="stroke-buttons" role="group" aria-labelledby="drawingLineLabel">
+              <button type="button" data-dash="false" aria-label="Solid line" title="Solid" aria-pressed="true"><span class="line-preview line-solid"></span></button>
+              <button type="button" data-dash="true" aria-label="Dashed line" title="Dashed" aria-pressed="false"><span class="line-preview line-dashed"></span></button>
+            </div>
+          </div>
+          <p id="drawingHint" class="dim">Drag from one box to another to request a connection.</p>
+          <p class="dim">Drawings go to your agent when you click Send.</p>
+        </section>
+
+        <div id="leftover" class="leftover" hidden>
+          <p id="leftoverText"></p>
+          <div class="leftover-actions">
+            <button type="button" id="leftoverKeep" class="btn-ghost">Keep</button>
+            <button type="button" id="leftoverDiscard" class="btn-ghost danger-hover">Discard</button>
+          </div>
+        </div>
+
+        <div id="compose" hidden>
+          <div class="compose">
+            <div class="compose-head">
+              <span class="chip" id="composeKind">Selection</span>
+              <span class="dim">Click to write · Esc to dismiss</span>
+            </div>
+            <p class="quote" id="composeQuote"></p>
+            <textarea id="composeText" rows="3" placeholder="What should change?"></textarea>
+            <div class="compose-actions">
+              <button type="button" id="composeAdd" class="btn-primary">Add comment <span class="key">⏎</span></button>
+              <button type="button" id="composeCancel" class="btn-ghost">Cancel</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="cards" class="cards"></div>
+
+        <div id="empty" class="empty">Select text or click an element to comment on it</div>
+
+        <section id="othersBox" hidden>
+          <div class="rail-head tight">
+            <span class="section">Other pages</span>
+            <span class="dim" id="othersCount">0</span>
+          </div>
+          <div class="edit-list" id="othersList"></div>
+        </section>
+
+        <section id="editsBox" hidden>
+          <div class="rail-head tight">
+            <span class="section">Your edits</span>
+            <span class="dim" id="editCount">0</span>
+            <button type="button" id="revert" class="link-btn danger-hover">Revert all</button>
+          </div>
+          <div class="save-line" id="saveLine"><span class="dot"></span><span id="saveText"></span></div>
+          <div class="edit-list" id="editList"></div>
+        </section>
+      </div>
+
+      <div class="rail-foot">
+        <textarea id="note" rows="2" placeholder="Overall note…"></textarea>
+        <button type="button" id="send" class="send" disabled>Nothing to send yet</button>
+        <div class="agent-line" id="agentLine" hidden><span class="dot amber"></span><span id="agentText"></span></div>
+        <div class="handoff" id="handoff" hidden>
+          <p class="handoff-title" id="handoffTitle">Feedback saved — waiting for a reader</p>
+          <p class="handoff-body">Paste this prompt into your AI agent chat (Claude Code, Codex, or Cursor). Running the poll command in a terminal only prints feedback; it does not start an agent.</p>
+          <div class="handoff-cmd"><code id="handoffCmd"></code></div>
+          <button type="button" id="handoffCopy" class="btn-ghost">Copy agent prompt</button>
+          <button type="button" id="handoffTerminalCopy" class="btn-ghost">Copy terminal command</button>
+        </div>
+        <button type="button" id="endReview" class="end-review" title="Stop this review and release the waiting agent">End review</button>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="/chrome.js"></script>
+</body>
+</html>

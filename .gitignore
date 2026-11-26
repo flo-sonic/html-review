@@ -1,0 +1,10 @@
+node_modules/
+*.log
+*.tgz
+.DS_Store
+
+# Local review state, never committed
+.human-review/
+
+# Local launch and review artifacts
+output/
