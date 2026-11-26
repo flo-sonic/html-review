@@ -1,6 +1,7 @@
 import { drawingMarkup, isSourceOperation } from "./drawing.js";
 import { operationBounds, unionBounds, alignBounds, distributeBounds, resizeBounds } from "./drawing-layout.js";
 import { componentPreview, duplicatePreview } from "./drawing-preview.js";
+import { drawingHistoryShortcut } from './drawing-history.js';
 import { portAt, pointAtPort, nearestPort, reconnectRoute, routeBounds, distanceToRoute, connectorPoints, connectionPreview } from "./drawing-connections.js";
 
 /** The drawing layer lives in the SDK's disposable shadow DOM, never in source HTML. */
@@ -63,6 +64,12 @@ export function createDrawingLayer(shadow, post) {
   let enabled = false, tool = "arrow", color = "#e34b39", width = 3, dash = false;
   let comments = [], drag = null, editing = null, selection = [], nativeViews = [];
   let disposed = false;
+  let historyGroup = null;
+  function groupChanges(fn) {
+    const previous = historyGroup;
+    historyGroup = previous || 'draft_' + win.crypto.randomUUID();
+    try { return fn(); } finally { historyGroup = previous; }
+  }
   // Source attributes stay unchanged; the SDK strips this preview stylesheet.
   const previewStyle = doc.createElement("style");
   previewStyle.setAttribute("data-eh-sdk", "");
@@ -564,7 +571,7 @@ export function createDrawingLayer(shadow, post) {
   function persist(drawing,id=null) {
     const draftId="draft_"+win.crypto.randomUUID();
     drafts.set(draftId,{id:draftId,originalId:id,drawing});
-    post("eh:drawing",{draftId,id,drawing});render();return draftId;
+    post("eh:drawing",{draftId,id,drawing,historyGroup:historyGroup||draftId});render();return draftId;
   }
   function closeEditor() { editor.hidden = true; editing = null; render(); }
   function edit(drawing, id = null, fresh = false) {
@@ -593,17 +600,17 @@ export function createDrawingLayer(shadow, post) {
   function deleteSelection() {
     drag=null;
     const items=selection;selection=[];
-    for(const item of items) {
+    groupChanges(() => { for(const item of items) {
       if(!canModify(item))continue;
       if(item.component)commitItem(item,componentDrawing(item.component,"delete"));
-      else post("eh:drawing-delete",{id:item.id});
-    }
+      else post("eh:drawing-delete",{id:item.id,historyGroup});
+    } });
     hideLayoutMenus();render();
   }
   function duplicateSelection() {
     drag=null;hideLayoutMenus();
     const copies=[];
-    for(const item of selection) {
+    groupChanges(() => { for(const item of selection) {
       const before=itemBounds(item);if(!before)continue;
       const target={...before,x:before.x+24,y:before.y+24};
       let d;
@@ -616,7 +623,7 @@ export function createDrawingLayer(shadow, post) {
         }
       }
       const id=persist(d);copies.push({id,key:id,drawing:d});
-    }
+    } });
     selection=copies;render();
   }
   function layoutSelection(kind,value) {
@@ -625,7 +632,7 @@ export function createDrawingLayer(shadow, post) {
     const next=kind==="align"?alignBounds(before,value):distributeBounds(before,value);
     hideLayoutMenus();
     const changes=selection.map((item,i)=>({item,drawing:drawingForBounds(item,next[i],before[i]),before:before[i],target:next[i]}));
-    for(const c of changes)if(Math.abs(c.target.x-c.before.x)>.1||Math.abs(c.target.y-c.before.y)>.1)commitItem(c.item,c.drawing);
+    groupChanges(() => { for(const c of changes)if(Math.abs(c.target.x-c.before.x)>.1||Math.abs(c.target.y-c.before.y)>.1)commitItem(c.item,c.drawing); });
     render();
   }
   actions.querySelector(".delete").addEventListener("click",deleteSelection);
@@ -788,7 +795,7 @@ export function createDrawingLayer(shadow, post) {
     if(drag.kind!=="draw") {
       updateSelectionDrag(position(event));
       const current=drag,end=position(event);drag=null;canvas.releasePointerCapture?.(event.pointerId);
-      if(Math.hypot(end.x-current.origin.x,end.y-current.origin.y)>=4)for(const change of current.changes)commitItem(change.item,change.drawing);
+      if(Math.hypot(end.x-current.origin.x,end.y-current.origin.y)>=4)groupChanges(() => { for(const change of current.changes)commitItem(change.item,change.drawing); });
       render();return;
     }
     const d=drag.drawing,end=position(event);
@@ -807,7 +814,11 @@ export function createDrawingLayer(shadow, post) {
     if (!enabled || event.composedPath().includes(editor)) return;
     if (/^(Arrow|Page|Home|End)/.test(event.key)) return;
     if (event.key === "Escape") { drag = null; selection = []; hideLayoutMenus(); closeEditor(); }
-    else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); post("eh:drawing-undo", {}); }
+    else if (drawingHistoryShortcut(event)) {
+      event.preventDefault();
+      drag = null; closeEditor();
+      post(drawingHistoryShortcut(event) === 'undo' ? 'eh:drawing-undo' : 'eh:drawing-redo', {});
+    }
     else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d" && selection.length) { event.preventDefault(); duplicateSelection(); }
     else if ((event.key === "Delete" || event.key === "Backspace") && selection.length) { event.preventDefault(); deleteSelection(); }
     else if (!/^(Arrow|Page|Home|End)/.test(event.key) && event.key !== "Tab") event.preventDefault();

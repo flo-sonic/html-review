@@ -110,6 +110,12 @@ plus counts of unsent comments and edits still in the browser.
 
 ## What you get
 
+In Architecture mode, reviewers can undo with ⌘Z / Ctrl+Z and redo with
+⌘⇧Z / Ctrl+Shift+Z or Ctrl+Y. The Your changes list has Undo and Redo actions
+for moves, deletions, label edits, and other drawing requests. Multi-component
+gestures recover together. History survives tab reloads, but resets after Send
+or an agent rewrite; sent requests are not withdrawn through undo.
+
 One batch covers every page the user visited, grouped by file or localhost URL.
 
 ```json

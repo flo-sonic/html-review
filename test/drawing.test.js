@@ -154,7 +154,29 @@ test("Select moves sketches and hits thin lines without opening a text editor", 
   pointer("pointerdown", 140, 77); pointer("pointerup", 140, 77);
   assert.deepEqual(posts.at(-1), { type: "eh:activate", id: "c_arrow" });
   shadow.querySelector(".delete").click();
-  assert.deepEqual(posts.at(-1), { type: "eh:drawing-delete", id: "c_arrow" });
+  assert.equal(posts.at(-1).type, 'eh:drawing-delete');
+  assert.equal(posts.at(-1).id, 'c_arrow');
+  assert.match(posts.at(-1).historyGroup, /^draft_/);
+  dom.window.close();
+});
+
+test('drawing undo and redo shortcuts stay native inside the label editor', () => {
+  const { dom, doc, window, layer, posts, shadow, pointer } = setup();
+  layer.configure({ enabled: true, tool: 'select' });
+  for (const options of [{ key: 'z', metaKey: true, shiftKey: true }, { key: 'z', ctrlKey: true, shiftKey: true }, { key: 'y', ctrlKey: true }]) {
+    const event = new window.KeyboardEvent('keydown', { ...options, bubbles: true, cancelable: true });
+    doc.body.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(posts.at(-1).type, 'eh:drawing-redo');
+  }
+  posts.length = 0;
+  layer.configure({ enabled: true, tool: 'text' }); pointer('pointerdown', 40, 70);
+  const input = shadow.querySelector('textarea');
+  for (const options of [{ key: 'z', metaKey: true }, { key: 'z', metaKey: true, shiftKey: true }, { key: 'y', ctrlKey: true }]) {
+    const event = new window.KeyboardEvent('keydown', { ...options, bubbles: true, composed: true, cancelable: true });
+    input.dispatchEvent(event); assert.equal(event.defaultPrevented, false);
+  }
+  assert.equal(posts.some(p => /drawing-(undo|redo)/.test(p.type)), false);
   dom.window.close();
 });
 

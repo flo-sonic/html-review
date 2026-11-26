@@ -9,6 +9,7 @@ import { isMarkdown, renderMarkdownPage } from "./markdown.js";
 import { canonicalTarget, ensureStateDir, localUrl, SERVER_PROTOCOL, serverPath, stateDir, targetKey } from "./paths.js";
 import { invocation, shellQuote } from "./setup.js";
 import { normalizeDrawing, drawingDescription, drawingSvg } from "./drawing.js";
+import { drawingSnapshot, sameDrawingSnapshot } from './drawing-history.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -753,6 +754,7 @@ export function createServer() {
     "/drawing-layout.js": ["drawing-layout.js", CORS],
     "/drawing-preview.js": ["drawing-preview.js", CORS],
     "/drawing-connections.js": ["drawing-connections.js", CORS],
+    "/drawing-history.js": ["drawing-history.js", CORS],
   };
 
   /**
@@ -979,7 +981,7 @@ export function createServer() {
       }
 
       // --- page data
-      const pageMatch = route.match(/^\/api\/page\/([a-f0-9]+)(?:\/(\w+))?(?:\/(.+))?$/);
+      const pageMatch = route.match(/^\/api\/page\/([a-f0-9]+)(?:\/([\w-]+))?(?:\/(.+))?$/);
       if (pageMatch) {
         const [, key, action, tail] = pageMatch;
         if (!store.page(key)) return json(res, 404, { error: "unknown page" });
@@ -1016,6 +1018,48 @@ export function createServer() {
           // The hash is the save precondition: a later save must name the
           // version it was based on, or it loses to a concurrent rewrite.
           return json(res, 200, { html: clean, hash: hash(clean) });
+        }
+
+        if (action === 'drawing-history' && req.method === 'POST') {
+          const body = await readBody(req);
+          if (!Array.isArray(body.changes) || !body.changes.length || body.changes.length > 100) {
+            return json(res, 400, { error: 'invalid drawing history changes' });
+          }
+          let changes;
+          try {
+            const ids = new Set();
+            changes = body.changes.map(change => {
+              if (!/^c_[a-f0-9]{12}$/.test(change.id) || ids.has(change.id)) throw new Error('invalid drawing history id');
+              ids.add(change.id);
+              if (change.expected === undefined || change.restore === undefined) throw new Error('missing drawing history snapshot');
+              const expected = drawingSnapshot(change.expected), restore = drawingSnapshot(change.restore);
+              if ([expected, restore].some(c => c && c.id !== change.id)) throw new Error('drawing history id mismatch');
+              if (restore?.clientId && !/^draft_[a-f0-9-]{36}$/i.test(restore.clientId)) throw new Error('invalid drawing request id');
+              return { id: change.id, expected, restore };
+            });
+          } catch (err) { return json(res, 400, { error: err.message }); }
+          const page = store.page(key), current = new Map(page.comments.map(c => [c.id, c]));
+          const sent = coverageFor(key).ids;
+          if (changes.some(c => sent.has(c.id) || (current.has(c.id) && current.get(c.id).kind !== 'drawing'))) {
+            return json(res, 409, { error: 'Sent requests cannot be undone or redone. Add a new request after the agent applies them.' });
+          }
+          // Lost responses can be retried, but another tab's revision must win.
+          if (changes.every(c => sameDrawingSnapshot(current.get(c.id) || null, c.restore))) {
+            return json(res, 200, { page: pageState(key) });
+          }
+          if (changes.some(c => !sameDrawingSnapshot(current.get(c.id) || null, c.expected))) {
+            return json(res, 409, { error: 'This change has been updated elsewhere. Reload the review before undoing it.' });
+          }
+          const replacements = new Map(changes.map(c => [c.id, c.restore]));
+          store.update(key, p => {
+            p.comments = p.comments.flatMap(c => replacements.has(c.id) ? [] : [c]);
+            for (const c of replacements.values()) if (c) p.comments.push({
+              ...c, quote: drawingDescription(c.drawing), updatedAt: Date.now(),
+              createdAt: current.get(c.id)?.createdAt || Math.min(Date.now(), Math.max(0, c.createdAt)),
+            });
+            p.comments.sort((a, b) => a.createdAt - b.createdAt);
+          });
+          return json(res, 200, { page: pageState(key) });
         }
 
         if (action === "comment" && req.method === "POST") {
