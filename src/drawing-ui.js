@@ -1,8 +1,9 @@
 import { drawingMarkup, isSourceOperation } from "./drawing.js";
-import { operationBounds, unionBounds, alignBounds, distributeBounds, resizeBounds } from "./drawing-layout.js";
+import { operationBounds, unionBounds, alignBounds, distributeBounds, resizeBounds, snapBounds } from "./drawing-layout.js";
 import { componentPreview, duplicatePreview } from "./drawing-preview.js";
 import { drawingHistoryShortcut } from './drawing-history.js';
 import { portAt, pointAtPort, nearestPort, reconnectRoute, routeBounds, distanceToRoute, connectorPoints, connectionPreview } from "./drawing-connections.js";
+import { connectionRoute, segmentBlocked, routeMiddle } from './drawing-routing.js';
 
 /** The drawing layer lives in the SDK's disposable shadow DOM, never in source HTML. */
 export function createDrawingLayer(shadow, post) {
@@ -13,6 +14,7 @@ export function createDrawingLayer(shadow, post) {
     <style>
       .drawing-canvas { position:fixed; inset:0; width:100vw; height:100vh; z-index:2147483647; pointer-events:none; overflow:hidden; }
       .drawing-canvas.enabled { pointer-events:auto; touch-action:none; cursor:crosshair; }
+      .drawing-canvas:focus { outline:none; }
       .drawing-editor { position:fixed; z-index:2147483647; width:240px; margin:0; padding:0; border:0; background:transparent; color:#26241e; font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; pointer-events:auto; }
       .drawing-editor[hidden], .drawing-selection-actions[hidden] { display:none; }
       .drawing-editor textarea { display:block; box-sizing:border-box; width:100%; min-height:42px; max-height:160px; resize:none; margin:0; padding:9px 11px; border:1px solid #93b5fa; border-radius:8px; outline:none; background:#fff; color:#26241e; box-shadow:0 0 0 3px #3b82f618,0 4px 16px #0001; font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
@@ -36,6 +38,12 @@ export function createDrawingLayer(shadow, post) {
       .drawing-endpoint-handle { fill:white; stroke:#3b82f6; stroke-width:2; pointer-events:all; cursor:crosshair; }
       .connection-controls[hidden] { display:none; }
       .drawing-selection-outline { fill:none; stroke:#3b82f6; stroke-width:1.5; stroke-dasharray:5 3; pointer-events:none; vector-effect:non-scaling-stroke; }
+      .drawing-selection-outline.locked { stroke:#8b877d; }
+      .drawing-guide { fill:none; stroke:#d946a8; stroke-width:1; pointer-events:none; vector-effect:non-scaling-stroke; }
+      .drawing-guide-label { fill:#a72e7f; stroke:white; stroke-width:3; paint-order:stroke; font:11px sans-serif; pointer-events:none; }
+      .drawing-bend-handle { fill:#fff; stroke:#3b82f6; stroke-width:1.5; cursor:move; pointer-events:all; }
+      .selection-row { flex-wrap:wrap; max-width:420px; }
+      .routing-warning { color:#b23b2e; font:12px sans-serif; padding:4px 8px; }
     </style>
     <svg class="drawing-canvas" aria-label="Architecture drawing canvas" xmlns="http://www.w3.org/2000/svg"></svg>
     <form class="drawing-editor" hidden>
@@ -43,13 +51,24 @@ export function createDrawingLayer(shadow, post) {
       <div class="drawing-editor-actions"><button type="submit">Done</button><button type="button">Cancel</button><kbd>⌘↵</kbd></div>
     </form>
     <div class="drawing-selection-actions" role="group" aria-label="Selected item" hidden>
-      <div class="selection-row"><span class="selection-count">Drag to move</span>
+      <div class="selection-row"><span class="selection-count">Drag or use arrow keys</span>
         <button type="button" data-menu="align" aria-expanded="false">Align</button>
         <button type="button" data-menu="space" aria-expanded="false">Space</button>
         <button type="button" class="duplicate" title="Duplicate (⌘D / Ctrl+D)">Duplicate</button>
         <span class="connection-controls" hidden><button type="button" class="reverse-connection">Reverse</button><button type="button" class="connection-label">Label</button></span>
         <button type="button" class="delete">Delete</button>
       </div>
+      <div class="selection-row">
+        <button type="button" class="group" title="Group (Cmd/Ctrl+G)">Group</button>
+        <button type="button" class="ungroup" title="Ungroup (Cmd/Ctrl+Shift+G)">Ungroup</button>
+        <button type="button" class="lock">Lock</button><button type="button" class="unlock">Unlock</button>
+        <button type="button" data-menu="route" aria-expanded="false">Route</button>
+      </div>
+      <div class="layout-panel" data-panel="route" role="group" aria-label="Connection routing" hidden>
+        <button type="button" data-route="straight">Straight</button><button type="button" data-route="elbow">Elbow</button><button type="button" data-route="curved">Curved</button>
+        <button type="button" class="avoid-boxes" aria-pressed="false">Avoid boxes</button><button type="button" class="reset-bends">Reset bends</button>
+      </div>
+      <div class="routing-warning" hidden>Route blocked. Move a bend or an endpoint.</div>
       <div class="layout-panel" data-panel="align" role="group" aria-label="Align components" hidden>
         <button type="button" data-align="left">Left</button><button type="button" data-align="center">Center</button><button type="button" data-align="right">Right</button>
         <button type="button" data-align="top">Top</button><button type="button" data-align="middle">Middle</button><button type="button" data-align="bottom">Bottom</button>
@@ -64,10 +83,11 @@ export function createDrawingLayer(shadow, post) {
   let enabled = false, tool = "arrow", color = "#e34b39", width = 3, dash = false;
   let comments = [], drag = null, editing = null, selection = [], nativeViews = [];
   let disposed = false;
-  let historyGroup = null;
-  function groupChanges(fn) {
+  let historyGroup = null, nudge = null;
+  let organizationView = { groups: new Map(), locks: [] };
+  function groupChanges(fn, group = null) {
     const previous = historyGroup;
-    historyGroup = previous || 'draft_' + win.crypto.randomUUID();
+    historyGroup = previous || group || 'draft_' + win.crypto.randomUUID();
     try { return fn(); } finally { historyGroup = previous; }
   }
   // Source attributes stay unchanged; the SDK strips this preview stylesheet.
@@ -84,7 +104,7 @@ export function createDrawingLayer(shadow, post) {
   const quote = (el) => (el?.textContent?.trim() || el?.getAttribute("aria-label") || el?.getAttribute("data-block") || "").replace(/\s+/g, " ").trim().slice(0, 500);
   const selector = (el) => {
     const parts = [];
-    for (let node = el; node && node !== doc.documentElement; node = node.parentElement) {
+    for (let node = el; node && node !== doc.documentElement && node !== doc.body; node = node.parentElement) {
       if (node.id) { parts.unshift(`#${win.CSS.escape(node.id)}`); break; }
       const siblings = [...(node.parentElement?.children || [])].filter((n) => n.localName === node.localName);
       parts.unshift(`${node.localName}:nth-of-type(${siblings.indexOf(node) + 1})`);
@@ -111,6 +131,7 @@ export function createDrawingLayer(shadow, post) {
   function target(point) {
     // Connections may also point to a component the reviewer just sketched.
     for (const c of drawingEntries().reverse()) {
+      if(c.drawing.tool==='organize')continue;
       if (c.drawing.tool !== "box" && c.drawing.tool !== "duplicate") continue;
       const group = [...canvas.querySelectorAll("g[data-drawing]")].find((g) => g.dataset.drawing === c.id);
       if (!group) continue;
@@ -282,7 +303,15 @@ export function createDrawingLayer(shadow, post) {
       const p=candidates[0].point;
       for(const node of label.parentElement.children)if(node.matches("rect")) {const r=bounds(node);if(r.width<=100&&r.height<=25&&p.x>=r.x&&p.x<=r.x+r.width&&p.y>=r.y&&p.y<=r.y+r.height)labelMembers.unshift(node);}
     }
-    return {path:describe(el),points,originalPoints:points,from:attach(a),to:attach(b),label:describe(label),labelMembers:labelMembers.map(describe),text:quote(label),reversed:false,markerAtStart};
+    const routing=el.getAttribute('data-hr-routing');let waypoints=[];
+    if(['straight','elbow','curved'].includes(routing)) {
+      try {
+        const saved=JSON.parse(el.getAttribute('data-hr-waypoints')||'[]'),matrix=el.getScreenCTM?.();
+        if(matrix&&Array.isArray(saved)&&saved.length<=64&&saved.every(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.y)))waypoints=saved.map(p=>({x:matrix.a*p.x+matrix.c*p.y+matrix.e+win.scrollX,y:matrix.b*p.x+matrix.d*p.y+matrix.f+win.scrollY}));
+      } catch {}
+    }
+    return {path:describe(el),points,originalPoints:points,from:attach(a),to:attach(b),label:describe(label),labelMembers:labelMembers.map(describe),text:quote(label),reversed:false,markerAtStart,
+      ...(['straight','elbow','curved'].includes(routing)?{routing,waypoints,avoidBoxes:el.getAttribute('data-hr-avoid-boxes')==='true'}:{})};
   }
   function connectionMembers(el,c) {
     const roots=connectorMembers(el),members=[...roots];
@@ -326,6 +355,111 @@ export function createDrawingLayer(shadow, post) {
       entries.set(d.id,d);
     }
     return [...entries.values()];
+  }
+  function organizationKey(ref) {
+    if (!ref.drawingId) return ref.selector;
+    const entry = drawingEntries().find(c => c.id === ref.drawingId || c.originalId === ref.drawingId);
+    return entry?.originalId || entry?.id || ref.drawingId;
+  }
+  function organizationRef(item) {
+    if (item.component) return { ...item.component.ref, members: item.component.members, ...(item.component.box ? { box: item.component.box } : {}) };
+    return { drawingId: item.id, selector: '', quote: itemDrawing(item)?.text || 'Sketch', bounds: itemBounds(item) };
+  }
+  function organizationItem(ref) {
+    if (ref.drawingId) {
+      const entry = drawingEntries().find(c => c.id === ref.drawingId || c.originalId === ref.drawingId);
+      return entry && entry.drawing.tool !== 'organize' ? { id: entry.id, key: entry.id, drawing: entry.drawing } : null;
+    }
+    const root = find(ref); if (!root) return null;
+    const elements = (ref.members || [ref]).map(find).filter(Boolean);
+    const component = describeComponent(elements.length ? elements : [root], { x: ref.bounds.x, y: ref.bounds.y });
+    if (ref.box) component.box = ref.box;
+    if (sourceOperation(component.ref)?.drawing.tool === 'delete') return null;
+    return { key: component.ref.selector, component };
+  }
+  function readOrganization() {
+    const groups = new Map(), locks = [];
+    withoutPreview(() => {
+      for (const el of doc.querySelectorAll('[data-hr-group]')) {
+        const groupId = el.getAttribute('data-hr-group');
+        let members;
+        try { members = JSON.parse(el.getAttribute('data-hr-members') || 'null'); } catch {}
+        const refs = Array.isArray(members) ? members.slice(0,100).map(selector => find({ selector })).filter(Boolean).map(describe) : [describe(el)];
+        const item = { ...describe(el), members: refs };
+        if (!groups.has(groupId)) groups.set(groupId, []); groups.get(groupId).push(item);
+      }
+      for (const el of doc.querySelectorAll('[data-hr-locked="true"]')) locks.push(describe(el));
+    });
+    for (const entry of drawingEntries()) {
+      const op = entry.drawing.organization; if (!op) continue;
+      const keys = new Set(op.items.map(organizationKey));
+      if (op.action === 'group') {
+        for (const [id, refs] of groups) { const remaining = refs.filter(r => !keys.has(organizationKey(r))); if (remaining.length > 1) groups.set(id, remaining); else groups.delete(id); }
+        groups.set(op.groupId, op.items);
+      } else if (op.action === 'ungroup') groups.delete(op.groupId);
+      else if (op.action === 'lock') locks.push(...op.items);
+      else if (op.action === 'unlock') {
+        for (let i = locks.length - 1; i >= 0; i--) if (keys.has(organizationKey(locks[i]))) locks.splice(i,1);
+      }
+    }
+    return { groups, locks };
+  }
+  function refMatchesItem(ref, item, both = false) {
+    if (ref.drawingId) return organizationKey(ref) === organizationKey(organizationRef(item));
+    if (!item.component) return false;
+    return (ref.members || [ref]).some(r => item.component.members.some(member => {
+      const a = find(r), b = find(member); return a && b && (a.contains(b) || (both && b.contains(a)));
+    }));
+  }
+  function isLocked(item) { return organizationView.locks.some(ref => refMatchesItem(ref,item,true)); }
+  function itemGroup(item) { return [...organizationView.groups].find(([,refs]) => refs.some(ref => refMatchesItem(ref,item))); }
+  function expandedSelection(item) {
+    const group = itemGroup(item);
+    return group ? group[1].map(organizationItem).filter(Boolean) : [item];
+  }
+  function organizeSelection(action) {
+    if (!selection.length) return;
+    drag=null; nudge=null; hideLayoutMenus();
+    const refs = selection.map(organizationRef), r = selectionBounds(); if (!r) return;
+    const emit = (action, items, groupId) => persist({ version:1, tool:'organize', points:[{x:r.x,y:r.y},{x:r.x+r.width,y:r.y+r.height}], color,width,dash,text:'',
+      viewport:{width:win.innerWidth,height:win.innerHeight}, surface:null,start:null,end:null, organization:{action,items,...(groupId?{groupId}:{})} });
+    if (action === 'group' && selection.length > 1 && selection.every(canModify)) emit(action,refs,'hr_group_'+win.crypto.randomUUID());
+    else if (action === 'ungroup') groupChanges(() => {
+      const groups = new Map(selection.map(itemGroup).filter(Boolean)); for (const [id,items] of groups) emit(action,items,id);
+    });
+    else if (action === 'lock') emit(action,refs);
+    else if (action === 'unlock') {
+      const locked = organizationView.locks.filter(ref => selection.some(item => refMatchesItem(ref,item,true)));
+      const unique = [...new Map(locked.map(ref => [organizationKey(ref),ref])).values()];
+      if (unique.length) emit(action,unique);
+    }
+    render();
+  }
+  for (const action of ['group','ungroup','lock','unlock']) actions.querySelector('.'+action).addEventListener('click', () => organizeSelection(action));
+  function boxCandidates() {
+    const native = withoutPreview(() => [...doc.querySelectorAll('svg')].flatMap(nativeNodes));
+    const html = [...doc.querySelectorAll('[data-block], [data-node], [data-container], main div, main figure, main li, section div')].filter(el => !el.namespaceURI?.includes('svg') && !el.contains(layer));
+    const candidates = [...native, ...html.map(describe)];
+    const result=candidates.filter(ref => {
+      const el=find(ref), r=endpointBounds(ref)||ref.bounds;
+      return r.width>0 && r.height>0 && !selection.some(item => item.component && item.component.members.some(member => {const root=find(member);return root && (root.contains(el)||el.contains(root));}));
+    }).map(ref => ({ ref, bounds:endpointBounds(ref)||ref.bounds }));
+    for(const entry of drawingEntries())if(['box','duplicate'].includes(entry.drawing.tool)&&!selection.some(item=>item.id===entry.id||item.id===entry.originalId)) {
+      const bounds=entry.drawing.tool==='duplicate'?displayedBounds(operationBounds(entry.drawing),entry.drawing.surface):routeBounds(displayedPoints(entry.drawing));
+      result.push({ref:{drawingId:entry.id,selector:'',quote:entry.drawing.text,bounds},bounds});
+    }
+    return result;
+  }
+  function routeObstacles(from, to) {
+    const excluded = [from,to].map(find).filter(Boolean);
+    const native = withoutPreview(() => [...doc.querySelectorAll('svg')].flatMap(nativeNodes));
+    const html = [...doc.querySelectorAll('[data-block], [data-node], main div')].filter(el => !el.namespaceURI?.includes('svg') && !el.contains(layer)).map(describe);
+    const boxes = [...native,...html].filter(ref => !excluded.some(el => el===find(ref)||el.contains(find(ref))||find(ref)?.contains(el))).map(ref => endpointBounds(ref)||ref.bounds);
+    for (const entry of drawingEntries()) if (['box','duplicate'].includes(entry.drawing.tool) && ![from?.drawingId,to?.drawingId].some(id=>id===entry.id||id===entry.originalId)) {
+      const pending=drag?.changes?.find(ch=>ch.item.id===entry.id),d=pending?.drawing||entry.drawing;
+      boxes.push(d.tool==='duplicate'?displayedBounds(operationBounds(d),d.surface):routeBounds(displayedPoints(d)));
+    }
+    return boxes;
   }
   function displayedBounds(r, ref) {
     const before=ref?.bounds, el=find(ref), now=el&&bounds(el);
@@ -383,11 +517,21 @@ export function createDrawingLayer(shadow, post) {
     const show=points=>points.map(p=>displayedBounds({...p,width:0,height:0},surfaceRef)).map(({x,y})=>({x,y}));
     const points=show(c.points),originalPoints=show(c.originalPoints);
     const follow=(ref,fallback)=>{const r=endpointBounds(ref);return r&&ref.port?pointAtPort(ref.port,r):fallback;};
-    return {...c,originalPoints,points:reconnectRoute(points,follow(c.from,points[0]),follow(c.to,points.at(-1)))};
+    const from=follow(c.from,points[0]),to=follow(c.to,points.at(-1));
+    const waypoints=c.routing?reconnectRoute([points[0],...show(c.waypoints||[]),points.at(-1)],from,to).slice(1,-1):[];
+    return {...c,originalPoints,...(c.routing?{waypoints}:{}),points:c.routing?connectionRoute(from,to,c.routing,waypoints,c.avoidBoxes?routeObstacles(c.from,c.to):[]):reconnectRoute(points,from,to)};
   }
   function shownArrow(d) {
-    const points=displayedPoints(d),follow=(ref,p)=>{const r=endpointBounds(ref);return r?pointAtPort(ref.port||portAt(p,displayedBounds(ref.bounds,d.surface)),r):p;};
-    return {...d,points:reconnectRoute(points,follow(d.start,points[0]),follow(d.end,points.at(-1))),surface:null};
+    const show=points=>points.map(p=>displayedBounds({...p,width:0,height:0},d.surface)).map(({x,y})=>({x,y}));
+    const points=show(d.routePoints||d.points),follow=(ref,p)=>{const r=endpointBounds(ref);return r?pointAtPort(ref.port||portAt(p,displayedBounds(ref.bounds,d.surface)),r):p;};
+    const from=follow(d.start,points[0]),to=follow(d.end,points.at(-1));
+    const waypoints=d.routing?reconnectRoute([points[0],...show(d.waypoints||[]),points.at(-1)],from,to).slice(1,-1):[];
+    return {...d,...(d.routing?{waypoints}:{}),points:d.routing?connectionRoute(from,to,d.routing,waypoints,d.avoidBoxes?routeObstacles(d.start,d.end):[]):reconnectRoute(points,from,to),surface:null};
+  }
+  const recordPoints=(points,ref)=>points.map(p=>recordedBounds({...p,width:0,height:0},ref)).map(({x,y})=>({x,y}));
+  function sketchRouteDrawing(d,shown) {
+    const points=recordPoints(shown.points,d.surface);
+    return {...d,points:[points[0],points.at(-1)],...(shown.routing?{routing:shown.routing,waypoints:recordPoints(shown.waypoints||[],d.surface),avoidBoxes:!!shown.avoidBoxes,routePoints:points}:{})};
   }
   function nativeConnectionViews() {
     const specs=new Map(),entries=[...drawingEntries(),...(drag?.changes||[])];
@@ -414,7 +558,7 @@ export function createDrawingLayer(shadow, post) {
   }
   function connectionDrawing(item,c) {
     const component=item.component,ref=component.surface,record=points=>points.map(p=>recordedBounds({...p,width:0,height:0},ref)).map(({x,y})=>({x,y}));
-    const connection={...c,points:record(c.points),originalPoints:record(c.originalPoints)};
+    const connection={...c,points:record(c.points),originalPoints:record(c.originalPoints),...(c.routing?{waypoints:record(c.waypoints||[])}:{})};
     return {...componentDrawing(component,"connection",routeBounds(connection.points)),text:c.text,connection,points:[connection.points[0],connection.points.at(-1)]};
   }
   function itemBounds(item) {
@@ -436,22 +580,26 @@ export function createDrawingLayer(shadow, post) {
     return r?.width||r?.height?r:unionBounds(points.map(p=>({ ...p,width:d.tool==="text"?80:0,height:d.tool==="text"?24:0 })));
   }
   function canResize(item) { return item.component?!!item.component.box:itemDrawing(item)?.tool==="box"||!!itemDrawing(item)?.box; }
-  function canModify(item) { return !!item.component || !drawingEntries().find(c=>c.id===item.id)?.sent; }
+  function canModify(item) { return !isLocked(item) && (!!item.component || !drawingEntries().find(c=>c.id===item.id)?.sent); }
   function drawingForBounds(item,target,beforeBounds=itemBounds(item)) {
     if(item.component) {
       const c=item.component,r=recordedBounds(target,c.surface),original=c.ref.bounds;
       if(itemConnection(item)) {
         const connection=shownConnection(itemConnection(item),c.surface),dx=target.x-beforeBounds.x,dy=target.y-beforeBounds.y;
-        return connectionDrawing(item,{...connection,from:null,to:null,points:connection.points.map(p=>({x:p.x+dx,y:p.y+dy}))});
+        return connectionDrawing(item,{...connection,from:null,to:null,points:connection.points.map(p=>({x:p.x+dx,y:p.y+dy})),...(connection.routing?{waypoints:(connection.waypoints||[]).map(p=>({x:p.x+dx,y:p.y+dy}))}:{})});
       }
       const resizing=c.box&&(Math.abs(r.width-original.width)>.1||Math.abs(r.height-original.height)>.1);
       return componentDrawing(c,resizing?"resize":"move",r);
     }
-    const d=structuredClone(itemDrawing(item)),r=recordedBounds(target,d.surface);
-    if(d.tool==="arrow") {d.points=shownArrow(d).points.map(p=>recordedBounds({...p,width:0,height:0},d.surface)).map(({x,y})=>({x,y}));d.start=null;d.end=null;}
+    let d=structuredClone(itemDrawing(item));const r=recordedBounds(target,d.surface);
+    if(d.tool==="arrow") {d=sketchRouteDrawing(d,shownArrow(d));d.start=null;d.end=null;}
     if(d.tool==="duplicate") {d.targetBounds=r;d.points[1]={x:r.x,y:r.y};return d;}
     const before=recordedBounds(beforeBounds,d.surface),sx=before.width?r.width/before.width:1,sy=before.height?r.height/before.height:1;
     d.points=d.points.map(p=>({x:r.x+(p.x-before.x)*sx,y:r.y+(p.y-before.y)*sy}));
+    if(d.routing) {
+      const move=points=>points.map(p=>({x:r.x+(p.x-before.x)*sx,y:r.y+(p.y-before.y)*sy}));
+      d.waypoints=move(d.waypoints||[]);d.routePoints=move(d.routePoints||d.points);
+    }
     return d;
   }
   function commitItem(item,drawing) {
@@ -460,7 +608,7 @@ export function createDrawingLayer(shadow, post) {
       const previous=drag;drag={changes:[...(drag?.changes||[]),{item,drawing,target:displayedBounds(operationBounds(drawing),drawing.surface)}]};
       drawing.connections=withoutPreview(()=>nativeConnectionViews()).filter(d=>[d.connection.from,d.connection.to].some(ref=>find(ref)===el)).map(d=>{
         const c=d.connection,record=points=>points.map(p=>recordedBounds({...p,width:0,height:0},drawing.surface)).map(({x,y})=>({x,y}));
-        return {...c,points:record(c.points),originalPoints:record(c.originalPoints)};
+        return {...c,points:record(c.points),originalPoints:record(c.originalPoints),...(c.routing?{waypoints:record(c.waypoints||[])}:{})};
       });
       drag=previous;
     }
@@ -497,14 +645,21 @@ export function createDrawingLayer(shadow, post) {
     for(const item of selection) {
       const b=itemBounds(item);if(!b)continue;
       const outline=doc.createElementNS("http://www.w3.org/2000/svg","rect");
-      outline.setAttribute("class","drawing-selection-outline");
+      outline.setAttribute("class","drawing-selection-outline"+(isLocked(item)?" locked":""));
       for(const [k,v] of Object.entries({x:b.x-5,y:b.y-5,width:b.width+10,height:b.height+10,rx:6}))outline.setAttribute(k,v);
       canvas.append(outline);
     }
     actions.style.left=Math.max(8,Math.min(r.x-win.scrollX,win.innerWidth-350))+"px";
     actions.style.top=Math.max(8,Math.min(r.y-win.scrollY-50,win.innerHeight-160))+"px";
-    actions.querySelector(".selection-count").textContent=selection.length>1?selection.length+" selected":"Drag to move";
+    actions.querySelector(".selection-count").textContent=selection.length>1?selection.length+" selected":"Drag or use arrow keys";
+    actions.querySelector(".selection-count").title="Arrow keys move 1 px; Shift+arrow moves 10 px. Cmd+Shift-click (Ctrl+Shift on Windows) or Shift-click to select several components, then drag any selected component.";
     const arrow=selection.length===1&&itemConnection(selection[0]);
+    actions.querySelector('.group').disabled=selection.length<2||!selection.every(canModify);
+    actions.querySelector('.ungroup').hidden=!selection.some(itemGroup);
+    actions.querySelector('.lock').hidden=selection.every(isLocked);
+    actions.querySelector('.unlock').hidden=!selection.some(isLocked);
+    actions.querySelector('[data-menu="route"]').hidden=!arrow;
+    actions.querySelector('[data-menu="route"]').disabled=!selection.every(canModify);
     actions.querySelector(".connection-controls").hidden=!arrow;
     for(const button of actions.querySelectorAll(".connection-controls button"))button.disabled=!selection.every(canModify);
     actions.querySelector(".delete").hidden=!selection.every(canModify);
@@ -522,6 +677,22 @@ export function createDrawingLayer(shadow, post) {
         grip.setAttribute("cx",p.x);grip.setAttribute("cy",p.y);grip.setAttribute("r",6);canvas.append(grip);
       }
       actions.querySelector(".selection-count").textContent="Drag endpoints to reconnect";
+      const shown=item.component?shownConnection(pending?.connection||itemConnection(item),item.component.surface):shownArrow(pending||itemDrawing(item));
+      const routing=shown;
+      for(const button of actions.querySelectorAll('[data-route]'))button.setAttribute('aria-pressed',String(button.dataset.route===(routing.routing||'straight')));
+      actions.querySelector('.avoid-boxes').setAttribute('aria-pressed',String(!!routing.avoidBoxes));
+      const bends=(routing.waypoints?.length?routing.waypoints:routing.points.slice(1,-1));
+      const handles=bends.length?bends:[routeMiddle(routing.points)];
+      handles.slice(0,64).forEach((p,index)=>{
+        const grip=doc.createElementNS('http://www.w3.org/2000/svg','rect');
+        grip.setAttribute('class','drawing-bend-handle');grip.dataset.bend=index;grip.setAttribute('aria-label','Move connection bend '+(index+1));
+        for(const [k,v] of Object.entries({x:p.x-4,y:p.y-4,width:8,height:8,rx:2}))grip.setAttribute(k,v);canvas.append(grip);
+      });
+      const obstacles=routing.avoidBoxes?routeObstacles(item.component?routing.from:routing.start,item.component?routing.to:routing.end):[];
+      actions.querySelector('.routing-warning').hidden=!obstacles.length||!routing.points.slice(1).some((p,i)=>segmentBlocked(routing.points[i],p,obstacles));
+    } else {
+      actions.querySelector('.routing-warning').hidden=true;
+      actions.querySelector('[data-panel="route"]').hidden=true;
     }
     if(selection.length===1&&canResize(selection[0])&&canModify(selection[0])) {
       for(const [handle,px,py] of [["nw",0,0],["n",.5,0],["ne",1,0],["e",1,.5],["se",1,1],["s",.5,1],["sw",0,1],["w",0,.5]]) {
@@ -536,9 +707,11 @@ export function createDrawingLayer(shadow, post) {
   }
   function render() {
     if (disposed) return;
+    organizationView=readOrganization();
     renderSourcePreview();
     canvas.setAttribute("viewBox",[win.scrollX,win.scrollY,win.innerWidth,win.innerHeight].join(" "));
     canvas.classList.toggle("enabled",enabled);
+    canvas.setAttribute("tabindex",enabled&&tool==="select"?"0":"-1");
     canvas.style.cursor=tool==="select"?drag?"grabbing":"grab":"crosshair";
     canvas.textContent="";
     const changes=drag?.changes||[];
@@ -547,12 +720,12 @@ export function createDrawingLayer(shadow, post) {
     if(editing)entries.push({id:editing.id||"label-preview",drawing:{...editing.drawing,text:""}});
     for(const entry of entries) {
       const d=entry.drawing,matrix=transform(d);
-      if(isOperation(d)&&d.tool!=="duplicate"||matrix===null)continue;
+      if(d.tool==='organize'||isOperation(d)&&d.tool!=="duplicate"||matrix===null)continue;
       const group=d.tool==="duplicate"?withoutPreview(()=>duplicatePreview(d,entry.id,previewContext)):doc.createElementNS("http://www.w3.org/2000/svg","g");
       group.dataset.drawing=entry.id;
       if(d.tool!=="duplicate") {
         if(matrix)group.setAttribute("transform",matrix);
-        const shown=d.tool==="arrow"?{...d,points:shownArrow(d).points.map(p=>recordedBounds({...p,width:0,height:0},d.surface)).map(({x,y})=>({x,y}))}:d;
+        const shown=d.tool==="arrow"?sketchRouteDrawing(d,shownArrow(d)):d;
         group.innerHTML=drawingMarkup(shown);
       }
       group.style.pointerEvents=enabled&&["select","text"].includes(tool)?"all":"none";
@@ -567,6 +740,20 @@ export function createDrawingLayer(shadow, post) {
       group.style.pointerEvents=enabled&&["select","text"].includes(tool)?"all":"none";canvas.append(group);
     }
     renderSelection();
+    if(drag?.guides)renderGuides(drag.guides);
+  }
+  function renderGuides(guides) {
+    for(const guide of guides) {
+      const horizontal=guide.axis==='y';
+      const line=(a,b,c,d)=>{const el=doc.createElementNS('http://www.w3.org/2000/svg','line');el.setAttribute('class','drawing-guide');for(const [key,value] of Object.entries({x1:a,y1:b,x2:c,y2:d}))el.setAttribute(key,value);canvas.append(el);};
+      if(guide.kind==='align') {if(horizontal)line(guide.from,guide.at,guide.to,guide.at);else line(guide.at,guide.from,guide.at,guide.to);}
+      else for(const [a,b] of guide.segments) {
+        if(horizontal){line(guide.cross,a,guide.cross,b);line(guide.cross-4,a,guide.cross+4,a);line(guide.cross-4,b,guide.cross+4,b);}
+        else {line(a,guide.cross,b,guide.cross);line(a,guide.cross-4,a,guide.cross+4);line(b,guide.cross-4,b,guide.cross+4);}
+        const label=doc.createElementNS('http://www.w3.org/2000/svg','text');label.setAttribute('class','drawing-guide-label');
+        label.setAttribute('x',horizontal?guide.cross+6:(a+b)/2);label.setAttribute('y',horizontal?(a+b)/2:guide.cross-6);label.textContent=Math.round(guide.gap)+' px';canvas.append(label);
+      }
+    }
   }
   function persist(drawing,id=null) {
     const draftId="draft_"+win.crypto.randomUUID();
@@ -599,7 +786,7 @@ export function createDrawingLayer(shadow, post) {
   }
   function deleteSelection() {
     drag=null;
-    const items=selection;selection=[];
+    const items=selection.filter(canModify);if(!items.length)return;selection=selection.filter(item=>!canModify(item));
     groupChanges(() => { for(const item of items) {
       if(!canModify(item))continue;
       if(item.component)commitItem(item,componentDrawing(item.component,"delete"));
@@ -649,14 +836,29 @@ export function createDrawingLayer(shadow, post) {
     const item=selection[0];if(selection.length!==1||!itemConnection(item)||!canModify(item))return;
     if(item.component) {
       const c=shownConnection(itemConnection(item),item.component.surface);
-      commitItem(item,connectionDrawing(item,{...c,points:c.points.toReversed(),from:c.to,to:c.from,reversed:!c.reversed}));
+      commitItem(item,connectionDrawing(item,{...c,points:c.points.toReversed(),from:c.to,to:c.from,reversed:!c.reversed,...(c.routing?{waypoints:(c.waypoints||[]).toReversed()}:{})}));
     } else {
-      const d=structuredClone(itemDrawing(item));d.points.reverse();[d.start,d.end]=[d.end,d.start];commitItem(item,d);
+      const d=structuredClone(itemDrawing(item));d.points.reverse();if(d.routing){d.waypoints?.reverse();d.routePoints?.reverse();}[d.start,d.end]=[d.end,d.start];commitItem(item,d);
     }
     render();
   }
   actions.querySelector(".reverse-connection").addEventListener("click",reverseConnection);
   actions.querySelector(".connection-label").addEventListener("click",editConnectionLabel);
+  function editRouting(change) {
+    const item=selection[0];if(selection.length!==1||!itemConnection(item)||!canModify(item))return;
+    const shown=item.component?shownConnection(itemConnection(item),item.component.surface):shownArrow(itemDrawing(item));
+    const next={...shown,...change};
+    const from=item.component?next.from:next.start,to=item.component?next.to:next.end;
+    next.points=connectionRoute(shown.points[0],shown.points.at(-1),next.routing||'elbow',next.waypoints||[],next.avoidBoxes?routeObstacles(from,to):[]);
+    commitItem(item,item.component?connectionDrawing(item,next):sketchRouteDrawing(itemDrawing(item),next));
+    render();
+  }
+  for(const button of actions.querySelectorAll('[data-route]'))button.addEventListener('click',()=>editRouting({routing:button.dataset.route,waypoints:[],...(button.dataset.route==='straight'?{avoidBoxes:false}:{})}));
+  actions.querySelector('.avoid-boxes').addEventListener('click',()=>{
+    const c=itemConnection(selection[0]||{});if(!c)return;
+    editRouting({routing:c.routing==='curved'?'curved':'elbow',avoidBoxes:!c.avoidBoxes,waypoints:[]});
+  });
+  actions.querySelector('.reset-bends').addEventListener('click',()=>editRouting({waypoints:[]}));
   for(const button of actions.querySelectorAll("[data-menu]"))button.addEventListener("click",()=>{
     const panel=actions.querySelector('[data-panel="'+button.dataset.menu+'"]'),open=panel.hidden;
     hideLayoutMenus();panel.hidden=!open;button.setAttribute("aria-expanded",String(open));
@@ -682,35 +884,84 @@ export function createDrawingLayer(shadow, post) {
     if (event.key === "Escape") { event.preventDefault(); closeEditor(); }
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); saveLabel(); }
   });
-  function updateSelectionDrag(p) {
+  function updateSelectionDrag(p,bypassSnap=false) {
+    if(drag.kind==='bend') {
+      const change=drag.changes[0],item=change.item,c=structuredClone(drag.connection);
+      c.routing=c.routing||'elbow';c.waypoints=structuredClone(drag.bendWaypoints);c.waypoints[drag.handle]=p;
+      c.points=connectionRoute(c.points[0],c.points.at(-1),c.routing,c.waypoints,c.avoidBoxes?routeObstacles(item.component?c.from:c.start,item.component?c.to:c.end):[]);
+      change.drawing=item.component?connectionDrawing(item,c):sketchRouteDrawing(drag.baseDrawing,c);change.target=routeBounds(c.points);
+      return;
+    }
     if(drag.kind==="endpoint") {
       const change=drag.changes[0],item=change.item,endpoint=drag.handle;
       const anchored=connectionTarget(p,true),q=anchored.point;
       if(item.component) {
         const c=structuredClone(drag.connection),start=endpoint==="start";
+        if(c.routing)c.waypoints=reconnectRoute([c.points[0],...(c.waypoints||[]),c.points.at(-1)],start?q:c.points[0],start?c.points.at(-1):q).slice(1,-1);
         c.points=reconnectRoute(c.points,start?q:c.points[0],start?c.points.at(-1):q);c[start?"from":"to"]=anchored.ref;
+        if(c.routing)c.points=connectionRoute(c.points[0],c.points.at(-1),c.routing,c.waypoints,c.avoidBoxes?routeObstacles(c.from,c.to):[]);
         change.drawing=connectionDrawing(item,c);change.target=routeBounds(c.points);
       } else {
-        const d=structuredClone(drag.connection),i=endpoint==="start"?0:1;
-        d.points=displayedPoints(d);d.points[i]=q;d[endpoint]=anchored.ref;
-        d.points=d.points.map(p=>recordedBounds({...p,width:0,height:0},d.surface)).map(({x,y})=>({x,y}));
-        change.drawing=d;change.target=routeBounds(displayedPoints(d));
+        const d=structuredClone(drag.connection),start=endpoint==='start';
+        if(d.routing)d.waypoints=reconnectRoute([d.points[0],...(d.waypoints||[]),d.points.at(-1)],start?q:d.points[0],start?d.points.at(-1):q).slice(1,-1);
+        d.points=reconnectRoute(d.points,start?q:d.points[0],start?d.points.at(-1):q);d[endpoint]=anchored.ref;
+        if(d.routing)d.points=connectionRoute(d.points[0],d.points.at(-1),d.routing,d.waypoints,d.avoidBoxes?routeObstacles(d.start,d.end):[]);
+        change.drawing=sketchRouteDrawing(drag.baseDrawing,d);change.target=routeBounds(d.points);
       }
       return;
     }
     const delta={x:p.x-drag.origin.x,y:p.y-drag.origin.y};
+    if(Math.hypot(delta.x,delta.y)>=4)drag.moved=true;
     for(const change of drag.changes) {
       change.target=drag.kind==="resize"?resizeBounds(change.before,drag.handle,delta):{...change.before,x:change.before.x+delta.x,y:change.before.y+delta.y};
-      change.drawing=drawingForBounds(change.item,change.target,change.before);
     }
+    drag.guides=[];
+    if(drag.kind==='selection'&&!bypassSnap) {
+      const boxes=drag.changes.filter(change=>canResize(change.item)).map(change=>change.target);
+      if(boxes.length) {const snap=snapBounds(boxes,drag.snapTargets||[]);drag.guides=snap.guides;for(const change of drag.changes){change.target.x+=snap.delta.x;change.target.y+=snap.delta.y;}}
+    }
+    // Derive each drawing from the stored diagram, before previewed boxes move
+    // their attached arrows. Otherwise a selected arrow receives the delta twice.
+    const current=drag;
+    withoutPreview(() => {
+      drag=null;
+      try { for(const change of current.changes)change.drawing=drawingForBounds(change.item,change.target,change.before); }
+      finally { drag=current; }
+    });
   }
   function startSelectionDrag(event,kind="selection",handle=null) {
     const items=selection.filter(canModify);
-    if(!items.length)return;
+    if(!items.length&&kind!=="selection")return;
     drag={kind,handle,origin:position(event),pointerId:event.pointerId,changes:items.map(item=>{
       const before=itemBounds(item);return {item,before,target:before,drawing:drawingForBounds(item,before,before)};
     })};
+    if(kind==='selection')drag.snapTargets=boxCandidates().map(c=>c.bounds);
     canvas.setPointerCapture?.(event.pointerId);
+  }
+  function commitSelection(changes, group = null) {
+    // All destinations must be visible together when recording attached routes.
+    drag = { kind: "selection", changes };
+    try { groupChanges(() => { for (const change of changes) commitItem(change.item, change.drawing); }, group); }
+    finally { drag = null; }
+    render();
+  }
+  function nudgeSelection(event) {
+    const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direction = directions[event.key];
+    if (!direction || tool !== "select" || !selection.length || drag || !editor.hidden ||
+      event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.keyCode === 229 ||
+      event.composedPath().some(el => el?.matches?.('input, textarea, select, [role="textbox"]'))) return false;
+    const items = selection.filter(canModify), before = items.map(itemBounds);
+    if (!items.length || before.some(r => !r)) return false;
+    const step = event.shiftKey ? 10 : 1;
+    const changes = items.map((item, i) => {
+      const target = { ...before[i], x: before[i].x + direction[0] * step, y: before[i].y + direction[1] * step };
+      return { item, before: before[i], target, drawing: drawingForBounds(item, target, before[i]) };
+    });
+    if (!event.repeat || nudge?.key !== event.key) nudge = { key: event.key, group: 'draft_' + win.crypto.randomUUID() };
+    hideLayoutMenus();
+    commitSelection(changes, nudge.group);
+    return true;
   }
   function overlaps(a,b) {
     if(!a.component||!b.component)return false;
@@ -728,12 +979,22 @@ export function createDrawingLayer(shadow, post) {
   canvas.addEventListener("pointerdown",(event)=>{
     if(!enabled||event.button!==0)return;
     event.preventDefault();
+    nudge=null;
     if(!editor.hidden)saveLabel();
     if(tool==="select") {
+      canvas.focus({preventScroll:true});
+      const bend=event.target.closest('[data-bend]')?.dataset.bend;
+      if(bend!==undefined&&selection.length===1&&itemConnection(selection[0])&&canModify(selection[0])) {
+        const item=selection[0],before=itemBounds(item),c=item.component?shownConnection(itemConnection(item),item.component.surface):shownArrow(itemDrawing(item));
+        const waypoints=c.waypoints?.length?c.waypoints:c.points.slice(1,-1);
+        drag={kind:'bend',handle:Number(bend),origin:position(event),pointerId:event.pointerId,connection:c,baseDrawing:itemDrawing(item),bendWaypoints:waypoints.length?waypoints:[routeMiddle(c.points)],
+          changes:[{item,before,target:before,drawing:item.component?connectionDrawing(item,c):itemDrawing(item)}]};
+        canvas.setPointerCapture?.(event.pointerId);render();return;
+      }
       const endpoint=event.target.closest("[data-endpoint]")?.dataset.endpoint;
       if(endpoint&&selection.length===1&&itemConnection(selection[0])&&canModify(selection[0])) {
         const item=selection[0],before=itemBounds(item);
-        drag={kind:"endpoint",handle:endpoint,origin:position(event),pointerId:event.pointerId,connection:item.component?shownConnection(itemConnection(item),item.component.surface):structuredClone(itemDrawing(item)),
+        drag={kind:"endpoint",handle:endpoint,origin:position(event),pointerId:event.pointerId,connection:item.component?shownConnection(itemConnection(item),item.component.surface):shownArrow(itemDrawing(item)),baseDrawing:itemDrawing(item),
           changes:[{item,before,target:before,drawing:item.component?connectionDrawing(item,shownConnection(itemConnection(item),item.component.surface)):itemDrawing(item)}]};
         canvas.setPointerCapture?.(event.pointerId);render();return;
       }
@@ -751,12 +1012,16 @@ export function createDrawingLayer(shadow, post) {
         if(elements){const component=describeComponent(elements,p);item={key:component.ref.selector,component};}
       }
       if(!item) {if(!event.shiftKey)selection=[];drag=null;render();return;}
+      const expanded=expandedSelection(item),keys=new Set(expanded.map(i=>i.key));
       const existing=selection.find(i=>i.key===item.key);
       if(event.shiftKey) {
-        selection=existing?selection.filter(i=>i!==existing):[...selection.filter(i=>!overlaps(i,item)),item];
-        drag=null;render();return;
+        if(!existing)selection=[...selection.filter(i=>!keys.has(i.key)&&!expanded.some(member=>overlaps(i,member))),...expanded];
+        // A modifier-click toggles on release; a modifier-drag moves the group.
+        startSelectionDrag(event);
+        if(drag&&existing)drag.toggleKeys=keys;
+        render();return;
       }
-      if(!existing)selection=[item];
+      if(!existing)selection=expanded;
       if(id&&!id.startsWith("draft_"))post("eh:activate",{id});
       startSelectionDrag(event);render();return;
     }
@@ -784,7 +1049,7 @@ export function createDrawingLayer(shadow, post) {
   canvas.addEventListener("pointermove",(event)=>{
     if(!drag||drag.pointerId!==event.pointerId)return;
     const p=position(event);
-    if(drag.kind!=="draw") {updateSelectionDrag(p);render();return;}
+    if(drag.kind!=="draw") {updateSelectionDrag(p,event.altKey);render();return;}
     const d=drag.drawing;
     if(d.tool==="pen") {const last=d.points.at(-1);if(d.points.length<3000&&Math.hypot(p.x-last.x,p.y-last.y)>=2)d.points.push(p);}
     else d.points[1]=p;
@@ -793,9 +1058,10 @@ export function createDrawingLayer(shadow, post) {
   canvas.addEventListener("pointerup",(event)=>{
     if(!drag||drag.pointerId!==event.pointerId)return;
     if(drag.kind!=="draw") {
-      updateSelectionDrag(position(event));
+      updateSelectionDrag(position(event),event.altKey);
       const current=drag,end=position(event);drag=null;canvas.releasePointerCapture?.(event.pointerId);
-      if(Math.hypot(end.x-current.origin.x,end.y-current.origin.y)>=4)groupChanges(() => { for(const change of current.changes)commitItem(change.item,change.drawing); });
+      if(Math.hypot(end.x-current.origin.x,end.y-current.origin.y)>=4)commitSelection(current.changes);
+      else if(current.toggleKeys&&!current.moved)selection=selection.filter(item=>!current.toggleKeys.has(item.key));
       render();return;
     }
     const d=drag.drawing,end=position(event);
@@ -812,7 +1078,9 @@ export function createDrawingLayer(shadow, post) {
   // Keep the native editing shortcuts from touching the artifact while drawing.
   win.addEventListener("keydown", (event) => {
     if (!enabled || event.composedPath().includes(editor)) return;
+    if (nudgeSelection(event)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     if (/^(Arrow|Page|Home|End)/.test(event.key)) return;
+    nudge = null;
     if (event.key === "Escape") { drag = null; selection = []; hideLayoutMenus(); closeEditor(); }
     else if (drawingHistoryShortcut(event)) {
       event.preventDefault();
@@ -820,14 +1088,17 @@ export function createDrawingLayer(shadow, post) {
       post(drawingHistoryShortcut(event) === 'undo' ? 'eh:drawing-undo' : 'eh:drawing-redo', {});
     }
     else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d" && selection.length) { event.preventDefault(); duplicateSelection(); }
+    else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'g' && selection.length) { event.preventDefault(); organizeSelection(event.shiftKey?'ungroup':'group'); }
     else if ((event.key === "Delete" || event.key === "Backspace") && selection.length) { event.preventDefault(); deleteSelection(); }
     else if (!/^(Arrow|Page|Home|End)/.test(event.key) && event.key !== "Tab") event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
   // The SDK's existing capture handlers must ignore the label editor too.
   for (const type of ["beforeinput", "keyup"]) win.addEventListener(type, (event) => {
+    if (type === "keyup" && event.key === nudge?.key) nudge = null;
     if (enabled) { event.stopImmediatePropagation(); if (type === "beforeinput" && !event.composedPath().includes(editor)) event.preventDefault(); }
   }, true);
+  win.addEventListener("blur", () => { nudge = null; });
   win.addEventListener("scroll", render, true);
   win.addEventListener("resize", render);
   // Slide switches and collapsible diagrams change layout without a window resize.
@@ -841,7 +1112,7 @@ export function createDrawingLayer(shadow, post) {
   return {
     configure(options) {
       if(editing&&(options.tool!==tool||!options.enabled))saveLabel();
-      enabled=!!options.enabled;tool=options.tool||tool;color=options.color||color;width=options.width||width;dash=!!options.dash;drag=null;
+      enabled=!!options.enabled;tool=options.tool||tool;color=options.color||color;width=options.width||width;dash=!!options.dash;drag=null;nudge=null;
       if(tool!=="select"||!enabled){selection=[];hideLayoutMenus();}
       render();
     },
@@ -856,6 +1127,7 @@ export function createDrawingLayer(shadow, post) {
       if(id) {
         for(const d of drafts.values())if(d.originalId===draftId)d.originalId=id;
         for(const d of drafts.values())for(const ref of [d.drawing.start,d.drawing.end,d.drawing.connection?.from,d.drawing.connection?.to,...(d.drawing.connections||[]).flatMap(c=>[c.from,c.to])])if(ref?.drawingId===draftId)ref.drawingId=id;
+        for(const d of drafts.values())for(const ref of d.drawing.organization?.items||[])if(ref.drawingId===draftId)ref.drawingId=id;
         for(const item of selection) {
           if(item.id===draftId){item.id=id;item.key=id;}
           if(item.component?.operationId===draftId)item.component.operationId=id;
@@ -864,21 +1136,23 @@ export function createDrawingLayer(shadow, post) {
       render();
     },
     activate(id,scroll) {
+      nudge=null;
       const comment=comments.find(c=>c.id===id);
       if(comment&&isOperation(comment.drawing)&&comment.drawing.tool!=="duplicate"&&comment.drawing.tool!=="delete") {
         const d=comment.drawing;selection=[{key:d.start.selector,component:{ref:d.start,members:d.members,box:d.box,surface:d.surface,viewport:d.viewport,operationId:id,connection:d.connection}}];
       } else selection=comment&&comment.drawing.tool!=="delete"?[{id,key:id,drawing:comment.drawing}]:[];
+      if(comment?.drawing.tool==='organize')selection=comment.drawing.organization.items.map(organizationItem).filter(Boolean);
+      else if(selection.length===1)selection=expandedSelection(selection[0]);
       if(scroll&&comment){const el=find(comment.drawing.surface);if(el)el.scrollIntoView({block:"center"});else win.scrollTo({left:comment.drawing.points[0].x,top:Math.max(0,comment.drawing.points[0].y-150)});}
       render();
     },
-    edit(id) {const c=drawingEntries().find(c=>c.id===id);if(c&&(!isOperation(c.drawing)||c.drawing.tool==="connection"))edit(c.drawing,id);},
+    edit(id) {const c=drawingEntries().find(c=>c.id===id);if(c&&c.drawing.tool!=='organize'&&(!isOperation(c.drawing)||c.drawing.tool==="connection"))edit(c.drawing,id);},
     flush() {
       if(!editor.hidden)saveLabel();
       for(const entry of drawingEntries())if(entry.drawing.tool==="arrow"&&!entry.sent) {
-        const d=entry.drawing,shown=shownArrow(d),before=displayedPoints(d);
-        if(shown.points.some((p,i)=>Math.hypot(p.x-before[i].x,p.y-before[i].y)>.05)) {
-          const points=shown.points.map(p=>recordedBounds({...p,width:0,height:0},d.surface)).map(({x,y})=>({x,y}));
-          persist({...d,points},entry.originalId||entry.id);
+        const d=entry.drawing,shown=shownArrow(d),before=d.routePoints?d.routePoints.map(p=>displayedBounds({...p,width:0,height:0},d.surface)).map(({x,y})=>({x,y})):displayedPoints(d);
+        if(shown.points.length!==before.length||shown.points.some((p,i)=>Math.hypot(p.x-before[i].x,p.y-before[i].y)>.05)) {
+          persist(sketchRouteDrawing(d,shown),entry.originalId||entry.id);
         }
       }
       for(const [draftId,d] of drafts)post("eh:drawing",{draftId,id:d.originalId,drawing:d.drawing});

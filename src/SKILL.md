@@ -115,6 +115,11 @@ In Architecture mode, reviewers can undo with ⌘Z / Ctrl+Z and redo with
 for moves, deletions, label edits, and other drawing requests. Multi-component
 gestures recover together. History survives tab reloads, but resets after Send
 or an agent rewrite; sent requests are not withdrawn through undo.
+In Select, arrow keys move selected components by 1 pixel; Shift+arrow moves
+them by 10 pixels. Cmd+Shift-click (Ctrl+Shift on Windows) or Shift-click
+selects multiple components. Drag any selected component, including while
+holding those modifiers, to move the selection together. Group moves and
+held arrow keys recover as single undo steps, with connections following boxes.
 
 One batch covers every page the user visited, grouped by file or localhost URL.
 

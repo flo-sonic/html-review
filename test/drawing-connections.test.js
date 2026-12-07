@@ -20,7 +20,7 @@ function setup(kind="line",startMarker=false) {
   let under=path;doc.elementFromPoint=()=>under;
   const host=doc.createElement("div");host.setAttribute("data-eh-ui","");doc.documentElement.append(host);
   const shadow=host.attachShadow({mode:"open"}),posts=[],layer=createDrawingLayer(shadow,(type,payload)=>posts.push({type,...payload})),canvas=shadow.querySelector(".drawing-canvas");
-  const pointer=(type,x,y,target=canvas)=>{const event=new win.MouseEvent(type,{clientX:x,clientY:y,button:0,bubbles:true,cancelable:true,composed:true});Object.defineProperty(event,"pointerId",{value:1});target.dispatchEvent(event);};
+  const pointer=(type,x,y,target=canvas,options={})=>{const event=new win.MouseEvent(type,{clientX:x,clientY:y,button:0,bubbles:true,cancelable:true,composed:true,...options});Object.defineProperty(event,"pointerId",{value:1});target.dispatchEvent(event);};
   layer.configure({enabled:true,tool:"select"});
   const select=()=>{under=path;pointer("pointerdown",155,80);pointer("pointerup",155,80);};
   const durable=()=>{const entry=posts.filter(p=>p.type==="eh:drawing").at(-1);layer.saved(entry.draftId,"saved-link");layer.restore([{id:"saved-link",kind:"drawing",drawing:normalizeDrawing(entry.drawing)}]);return entry.drawing;};
@@ -90,6 +90,45 @@ test("moving and resizing a native box carry attached routes and labels in sourc
     assert.equal(resized.tool,"resize");assert.deepEqual(resized.connections[0].points[0],{x:180,y:110});
     assert.equal(serializeDocument(s.doc),before);
   } finally {s.close();}
+});
+
+test("keyboard movement of multiple boxes preserves attached routes and labels in one undo group", () => {
+  const s = setup("polyline");
+  try {
+    const before = serializeDocument(s.doc);
+    s.under("api"); s.pointer("pointerdown", 20, 100); s.pointer("pointerup", 20, 100);
+    const options = { shiftKey: true, metaKey: true };
+    s.under("db"); s.pointer("pointerdown", 210, 100, undefined, options); s.pointer("pointerup", 210, 100, undefined, options);
+    assert.equal(s.shadow.querySelectorAll(".drawing-selection-outline").length, 2);
+    s.shadow.querySelector(".drawing-canvas").dispatchEvent(new s.win.KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, composed: true, cancelable: true }));
+    const moves = s.posts.filter(p => p.type === "eh:drawing");
+    assert.equal(moves.length, 2); assert.equal(moves[0].historyGroup, moves[1].historyGroup);
+    for (const message of moves) {
+      const d = normalizeDrawing(message.drawing), c = d.connections[0];
+      assert.equal(d.points[1].y, 60);
+      assert.equal(c.from.selector, "#api"); assert.equal(c.to.selector, "#db");
+      assert.deepEqual(c.points, c.originalPoints.map(p => ({ x: p.x, y: p.y + 10 })));
+      assert.deepEqual(c.labelMembers.map(r => r.selector), ["#badge", "#label"]);
+    }
+    assert.equal(serializeDocument(s.doc), before);
+  } finally { s.close(); }
+});
+
+test("dragging connected boxes and their selected arrow moves every component exactly once", () => {
+  const s = setup("polyline");
+  try {
+    const options = { shiftKey: true, metaKey: true };
+    s.under("api"); s.pointer("pointerdown", 20, 100); s.pointer("pointerup", 20, 100);
+    s.under("db"); s.pointer("pointerdown", 210, 100, undefined, options); s.pointer("pointerup", 210, 100, undefined, options);
+    s.under("link"); s.pointer("pointerdown", 155, 80, undefined, options); s.pointer("pointerup", 155, 80, undefined, options);
+    assert.equal(s.shadow.querySelectorAll(".drawing-selection-outline").length, 3);
+    s.under("api"); s.pointer("pointerdown", 20, 100, undefined, options);
+    s.pointer("pointermove", 40, 115, undefined, options); s.pointer("pointermove", 60, 130, undefined, options); s.pointer("pointerup", 60, 130, undefined, options);
+    const moves = s.posts.filter(p => p.type === "eh:drawing");
+    assert.equal(moves.length, 3); assert.equal(new Set(moves.map(p => p.historyGroup)).size, 1);
+    const connector = normalizeDrawing(moves.find(p => p.drawing.tool === "connection").drawing).connection;
+    assert.deepEqual(connector.points, connector.originalPoints.map(p => ({ x: Math.round((p.x + 40) * 100) / 100, y: Math.round((p.y + 30) * 100) / 100 })));
+  } finally { s.close(); }
 });
 
 test("start markers normalize semantic direction and reconnect cancellation restores the route",()=>{
