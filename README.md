@@ -1,10 +1,23 @@
 # Human Review
 
-Edit HTML and Markdown files directly, leave comments like a Google Doc, and send all your feedback to your AI agent at once.
+Edit HTML and Markdown files directly, leave comments like a Google Doc, redraw architecture diagrams, and send all your feedback to your AI agent at once.
 
-[Read the full launch post](https://creatoreconomy.so/p/use-my-human-review-skill-to-edit-html-markdown-visually)
+![Human Review demo: edit text, comment, sketch a new box and arrow, re-route a connection, snap a box into place, send to the agent, and compare the result](assets/human-review-hero.gif)
 
-https://github.com/user-attachments/assets/7cab09c9-eaa0-4e8b-984d-2925e810b5c2
+<sub>30 seconds, start to finish: a direct text edit, a comment, a new box and arrow, an elbow re-route, a snapped move, one Send, and a side-by-side diff of what the agent changed.</sub>
+
+[Read the full launch post](https://creatoreconomy.so/p/use-my-human-review-skill-to-edit-html-markdown-visually) · [Watch the original walkthrough](https://github.com/user-attachments/assets/7cab09c9-eaa0-4e8b-984d-2925e810b5c2)
+
+## Highlights
+
+| | |
+|---|---|
+| ✍️ **Edit in place** | Change text, lists, links, and images right on the page. No more "in the third paragraph, change X to Y." |
+| 💬 **Comment like a doc** | Anchor comments to an exact phrase, an image, a chart, or a whole section. |
+| 🧭 **Redraw architecture diagrams** | Sketch boxes and arrows, move and resize nodes, re-route connections, snap to guides, group and lock components. |
+| 📦 **Send everything at once** | Every edit, comment, and drawing goes to your agent in one batch. |
+| 🔍 **Verify the result** | Diff the original against the agent's version side by side, and check off each request. |
+| 🔒 **Local only** | No account, no cloud service, no database, no API key. |
 
 ## Problem
 
@@ -54,26 +67,49 @@ In Claude Code, the agent waits in the background and picks up your feedback the
 
 Note: For HTML files, direct edits and resizes save automatically, so closing the tab doesn't undo them — Discard on your next open, or Revert all during the review, puts the file back. For Markdown and localhost pages, click Send so your agent can apply them to the source.
 
-## What this skill lets you do
+## What you can do
 
-- **Edit text directly and tweak basic formatting** (e.g., bold, italic).
+### Edit the page directly
+
+- **Edit text and tweak basic formatting** (e.g., bold, italic).
 - **Make bulleted and numbered lists** — type `- ` or `1. ` at the start of a line, or press ⌘⇧8 / ⌘⇧7. Tab and Shift+Tab indent and outdent.
 - **Add links** — select text and press ⌘K. ⌘K inside an existing link edits or removes it.
-- **Resize images** by dragging their corner, and **move images** by dragging them to a new spot.
-- **Rearrange the page** — hover any block and drag the handle on its left edge to move the whole block somewhere else.
+- **Resize and move images** by dragging their corner or dragging them to a new spot.
+- **Rearrange the page** — hover any block and drag the handle on its left edge to move the whole block.
 - **Paste images** from your clipboard — file reviews save them beside the document; localhost reviews stage them for the agent to place in the app source.
+- **Remove elements** without explaining the deletion in chat. Deletes and moves come with an Undo.
+
+### Comment like a Google Doc
+
 - **Select a phrase and leave a comment** anchored to the exact text.
 - **Comment on an image, chart, or section** by clicking the element.
-- **Review architecture diagrams by drawing on the page** — switch to Architecture, sketch with the pen, connect boxes with arrows, or draw labeled boxes. Use Text to add or change labels. Use Select to move or delete existing nodes, arrows, and individual labels. Clicking a node's shape selects it with its labels; clicking text selects just that label. Drag box handles to resize; Alt-click a label to select its box. Use arrow keys to move selected components by 1 pixel, or Shift+arrow for 10 pixels. Cmd+Shift-click (Ctrl+Shift on Windows) or Shift-click to select several components, then drag any selected component to move them together, or use Align or Space to arrange them. Holding an arrow key produces one undo step. Duplicate copies a component with its styling (also ⌘D / Ctrl+D). Select an arrow to reconnect either endpoint using its round handles, reverse direction, or change its label. Connections stay attached when boxes move or resize. Changes preview immediately and go to the agent with Send. Choose from ten color swatches and three stroke weights, and use ⌘Z / Ctrl+Z to undo and ⌘⇧Z / Ctrl+Shift+Z or Ctrl+Y to redo. Recover individual changes with Undo and Redo in the Your changes list. Multi-component gestures recover together; new changes clear redo. History survives a tab reload and resets when feedback is sent or the agent rewrites the diagram.
-- **Remove elements** without explaining the deletion in chat. Deletes and moves come with an Undo.
-- **Compare changes** — after Send, enable Diff in either Text or Architecture mode to view the original HTML diagram and the agent result side by side. Use synchronized scrolling, shared zoom, and highlights for added, removed, or changed elements. The request checklist lets you mark each item Addressed or Needs changes; exact text replacements can be suggested as Looks addressed. Acknowledgement alone does not mark requests complete. The latest ten review rounds and your confirmations survive reloads and server restarts. HTML is snapshotted; external assets use their current versions. Diff is available for HTML file reviews.
 - **Edit a comment** after writing it, even one already sent — a reworded comment reaches the agent with the next Send.
 - **Command-click links** to review multiple pages without losing your feedback.
-- **Send every edit and comment at once** instead of writing a long chat message.
+
+### Review architecture diagrams
+
+Switch to **Architecture** to draw your requests on top of the diagram.
+
+- **Draw** — sketch with the Pen, connect boxes with Arrows, draw labeled Boxes, and use Text to add or change labels. Choose from ten color swatches, three stroke weights, and solid or dashed lines.
+- **Select and edit** — move or delete existing nodes, arrows, and individual labels. Clicking a node's shape selects it with its labels; clicking text selects just that label; Alt-click a label to select its box. Drag box handles to resize. Duplicate copies a component with its styling (⌘D / Ctrl+D).
+- **Re-route connections** — pick **Straight**, **Elbow**, or **Curved** routing. Drag bend handles to add waypoints, turn on **Avoid boxes** to route around other components, or **Reset bends** to start over. A *Route blocked* warning appears when no clear path exists. Select an arrow to reconnect either endpoint, reverse its direction, or change its label. Connections stay attached when boxes move or resize.
+- **Snap into place** — pink guides show edge, center, and equal-gap alignment while you drag. Hold Alt to drag freely.
+- **Nudge precisely** — arrow keys move the selection by 1 px, Shift+arrow by 10 px. Holding a key produces one undo step.
+- **Work with several components** — Cmd+Shift-click (Ctrl+Shift on Windows) or Shift-click to build a selection, drag any selected component to move them together, or use Align and Space to arrange them.
+- **Group and lock** — ⌘G / Ctrl+G groups the selection and ⌘⇧G / Ctrl+Shift+G ungroups it. Lock protects components from moves, resizes, nudges, and deletes. Groups and locks are stored in the HTML, so they survive the agent's rewrites.
+- **Undo anything** — ⌘Z / Ctrl+Z undoes and ⌘⇧Z / Ctrl+Shift+Z or Ctrl+Y redoes. Recover individual changes with Undo and Redo in the Your changes list. Multi-component gestures recover together; new changes clear redo. History survives a tab reload and resets when feedback is sent or the agent rewrites the diagram.
+
+Architecture drawings are requests for your agent to apply to the diagram source. They preview immediately, stay visible over the page, and are included with your comments and edits when you click Send. They never autosave into the HTML. Each drawing carries its geometry, labels, and references to the elements underneath it, so the agent can update the real diagram using its existing styling. Add an explanation in the drawing's feedback card when a freehand sketch needs context. Unsent drawings can be restored or discarded when you reopen the review.
+
+### Send once, then verify
+
+- **Send every edit, comment, and drawing at once** instead of writing a long chat message.
+- **Compare changes** — after Send, enable **Diff** in either Text or Architecture mode to view the original HTML and the agent's result side by side, with synchronized scrolling, shared zoom, and highlights for added, removed, and changed elements.
+- **Check off each request** — mark every item Addressed or Needs changes. Exact text replacements can be suggested as Looks addressed; acknowledgement alone never marks a request complete. The latest ten review rounds and your confirmations survive reloads and server restarts.
+
+Diff is available for HTML file reviews. HTML is snapshotted; external assets use their current versions.
 
 I use Human Review to edit AI-generated plans, update landing pages, review localhost apps, and remove the extra copy AI likes to add to UX.
-
-Architecture drawings are requests for your agent to apply to the diagram source. They stay visible over the page and are included with your comments and edits when you click Send. They never autosave into the HTML. Each drawing carries its geometry, labels, and references to the elements underneath it so the agent can update the real diagram using its existing styling. Add an explanation in the drawing's feedback card when a freehand sketch needs context. Unsent drawings can be restored or discarded when you reopen the review.
 
 To review your own file from a checkout, run `node src/cli.js /path/to/your/diagram.html`.
 
@@ -83,7 +119,7 @@ To review your own file from a checkout, run `node src/cli.js /path/to/your/diag
 - [`server.js`](src/server.js) runs the local review session.
 - [`sdk.js`](src/sdk.js) handles editing, comments, highlights, and feedback.
 - [`chrome-client.js`](src/chrome-client.js) contains the visual review interface.
-- [`drawing-ui.js`](src/drawing-ui.js) provides the architecture drawing layer; [`drawing.js`](src/drawing.js) validates and renders its portable feedback.
+- [`drawing-ui.js`](src/drawing-ui.js) provides the architecture drawing layer; [`drawing.js`](src/drawing.js) validates and renders its portable feedback; [`drawing-routing.js`](src/drawing-routing.js) computes straight, elbow, and curved connection routes.
 - [`markdown.js`](src/markdown.js) renders Markdown files for review.
 - [`SKILL.md`](src/SKILL.md) teaches Claude Code, Codex, and other agents how to use Human Review.
 
