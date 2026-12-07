@@ -69,6 +69,8 @@ export function connectionPreview(d, id, context) {
     const replacement=context.doc.createElementNS('http://www.w3.org/2000/svg','path');
     for (const attr of path.attributes) replacement.setAttribute(attr.name,attr.value);
     for (const name of ['x1','x2','y1','y2','points']) replacement.removeAttribute(name);
+    // A <line> ignores fill, but a <path> defaults to black: keep the route a stroke.
+    if (path.localName === 'line') replacement.style.setProperty('fill','none');
     path.replaceWith(replacement); path=replacement;
   }
   if(path.localName==="line") for(const [name,value] of Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y}))path.setAttribute(name,value);
