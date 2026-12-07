@@ -101,6 +101,19 @@ test('snapping previews guides, Alt bypasses corrections, and guides never enter
   }finally{s.close();}
 });
 
+test('routing a native line without a fill does not fill the routed path', () => {
+  const s=setup();try {
+    s.doc.getElementById('link').setAttribute('style','stroke:#456;stroke-width:2');
+    s.under('link');s.pointer('pointerdown',120,60);s.pointer('pointerup',120,60);
+    for(const route of ['elbow','curved']) {
+      s.shadow.querySelector(`[data-route="${route}"]`).click();s.layer.restore([s.durable()]);
+      const path=s.shadow.querySelector('[data-source-connection] path');
+      // jsdom reports fill:none as transparent; the unfixed default is opaque black.
+      assert.match(s.win.getComputedStyle(path).fill,/^(none|rgba\(0, 0, 0, 0\))$/,route);
+    }
+  }finally{s.close();}
+});
+
 test('native routing controls preserve styling, edit bends, avoid obstacles, and cancel cleanly', () => {
   const s=setup();try {
     const source=serializeDocument(s.doc);s.under('link');s.pointer('pointerdown',120,60);s.pointer('pointerup',120,60);
