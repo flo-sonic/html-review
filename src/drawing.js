@@ -1,6 +1,7 @@
 /** Portable drawing feedback. Coordinates are CSS pixels in the reviewed document. */
 import { operationBounds } from "./drawing-layout.js";
-export const DRAWING_TOOLS = ["pen", "arrow", "box", "text", "move", "delete", "resize", "duplicate", "connection"];
+import { ROUTING_STYLES, routePath, routeMiddle } from './drawing-routing.js';
+export const DRAWING_TOOLS = ["pen", "arrow", "box", "text", "move", "delete", "resize", "duplicate", "connection", "organize"];
 export const isSourceOperation = (d) => ["move", "delete", "resize", "duplicate", "connection"].includes(d.tool);
 const LIMIT = 1000000;
 const string = (value, max = 500) => typeof value === "string" ? value.slice(0, max) : "";
@@ -16,6 +17,27 @@ const anchor = (a) => {
   if(a.port) { number(a.port.x);number(a.port.y);ref.port={x:Math.round(a.port.x*1e6)/1e6,y:Math.round(a.port.y*1e6)/1e6};if(Object.values(ref.port).some(n=>n < -2 || n > 3))throw new Error("Invalid connection port"); }
   return ref;
 };
+function routing(value) {
+  if (value.routing === undefined) return {};
+  if (!ROUTING_STYLES.includes(value.routing)) throw new Error('Invalid connection routing style');
+  const waypoints = value.waypoints || [];
+  if (!Array.isArray(waypoints) || waypoints.length > 64) throw new Error('Invalid connection bend points');
+  return { routing: value.routing, waypoints: waypoints.map(point), avoidBoxes: value.avoidBoxes === true };
+}
+function organization(value) {
+  if (!value || !['group', 'ungroup', 'lock', 'unlock'].includes(value.action)) throw new Error('Invalid organization action');
+  if (!Array.isArray(value.items) || value.items.length < (value.action === 'group' ? 2 : 1) || value.items.length > 100) throw new Error('Invalid organization items');
+  if (['group', 'ungroup'].includes(value.action) && !/^hr_group_[a-f0-9-]{36}$/i.test(value.groupId || '')) throw new Error('Invalid component group');
+  const items = value.items.map(item => {
+    const ref = anchor(item);
+    if (!ref.selector && !/^(c_[a-f0-9]{12}|draft_[a-f0-9-]{36})$/i.test(ref.drawingId || '')) throw new Error('Invalid organization reference');
+    if (ref.bounds.width < 0 || ref.bounds.height < 0) throw new Error('Invalid organization bounds');
+    if (item.members && (!Array.isArray(item.members) || item.members.length > 100 || item.members.some(r => !r?.selector))) throw new Error('Invalid organization members');
+    return { ...ref, ...(item.members ? { members: item.members.map(anchor) } : {}), ...(item.box ? { box: anchor(item.box) } : {}) };
+  });
+  if (new Set(items.map(r => r.drawingId || r.selector)).size !== items.length) throw new Error('Duplicate organization member');
+  return { action: value.action, items, ...(['group', 'ungroup'].includes(value.action) ? { groupId: value.groupId } : {}) };
+}
 function connection(value) {
   if(!value?.path?.selector)throw new Error("Missing connection path");
   const route=points=>{if(!Array.isArray(points)||points.length<2||points.length>256)throw new Error("Invalid connection route");return points.map(point);};
@@ -25,7 +47,7 @@ function connection(value) {
   if([from,to].some(ref=>ref&&(!ref.selector&&!ref.drawingId||!ref.port)))throw new Error("Invalid connection endpoint");
   const label=anchor(value.label);if(label&&!label.selector)throw new Error("Invalid connection label");
   return {path:anchor(value.path),points:route(value.points),originalPoints:route(value.originalPoints),from,to,label,
-    labelMembers:refs.map(anchor),text:string(value.text,2000),reversed:value.reversed===true,markerAtStart:value.markerAtStart===true};
+    labelMembers:refs.map(anchor),text:string(value.text,2000),reversed:value.reversed===true,markerAtStart:value.markerAtStart===true,...routing(value)};
 }
 
 /** Never accept arbitrary SVG/HTML from the iframe; reconstruct a bounded drawing. */
@@ -51,10 +73,18 @@ export function normalizeDrawing(value) {
   const editedConnection=value.tool==="connection"?connection(value.connection):null;
   if(value.connections && (!Array.isArray(value.connections)||value.connections.length>100))throw new Error("Invalid attached connections");
   const connections=operation && value.connections?value.connections.map(connection):null;
+  const arrowRouting = value.tool === 'arrow' ? routing(value) : {};
+  let routePoints;
+  if (value.tool === 'arrow' && value.routePoints !== undefined) {
+    if (!arrowRouting.routing || !Array.isArray(value.routePoints) || value.routePoints.length < 2 || value.routePoints.length > 256) throw new Error('Invalid arrow route');
+    routePoints = value.routePoints.map(point);
+  }
   return { version: 1, tool: value.tool, points: value.points.map(point), color: value.color, width, dash,
     text: string(value.text, 2000),
     viewport: { width: number(value.viewport?.width), height: number(value.viewport?.height) },
     surface: anchor(value.surface), start: anchor(value.start), end: anchor(value.end),
+    ...arrowRouting, ...(routePoints ? { routePoints } : {}),
+    ...(value.tool === 'organize' ? { organization: organization(value.organization) } : {}),
     ...(operation ? { members, ...(targetBounds ? { targetBounds } : {}), ...(box ? { box } : {}), ...(connections?{connections}:{}), ...(editedConnection?{connection:editedConnection}:{}) } : {}) };
 }
 
@@ -73,11 +103,13 @@ export function drawingMarkup(d) {
     shape = `<rect x="${x}" y="${y}" width="${Math.abs(b.x - a.x)}" height="${Math.abs(b.y - a.y)}" rx="4" ${style}/>`;
   }
   if (d.tool === "arrow" || d.tool === "connection") {
-    const angle = Math.atan2(b.y - a.y, b.x - a.x), size = 10 + d.width;
-    const wing = (offset) => `${b.x - size * Math.cos(angle + offset)},${b.y - size * Math.sin(angle + offset)}`;
-    shape = `<path d="M${a.x},${a.y} L${b.x},${b.y} M${wing(.5)} L${b.x},${b.y} L${wing(-.5)}" ${style}/>`;
-    x = (a.x + b.x) / 2; y = (a.y + b.y) / 2 - 22;
+    const points = d.connection?.points || d.routePoints || d.points, end = points.at(-1), previous = points.at(-2);
+    const angle = Math.atan2(end.y - previous.y, end.x - previous.x), size = 10 + d.width;
+    const wing = (offset) => `${end.x - size * Math.cos(angle + offset)},${end.y - size * Math.sin(angle + offset)}`;
+    shape = `<path d="${routePath(points, d.connection?.routing || d.routing)} M${wing(.5)} L${end.x},${end.y} L${wing(-.5)}" ${style}/>`;
+    const middle = routeMiddle(points); x = middle.x; y = middle.y - 22;
   }
+  if (d.tool === 'organize') shape = `<rect x="${Math.min(a.x,b.x)}" y="${Math.min(a.y,b.y)}" width="${Math.abs(b.x-a.x)}" height="${Math.abs(b.y-a.y)}" rx="6" ${style}/>`;
   if (d.tool === "move" || d.tool === "delete") {
     const r = d.start.bounds, moved = d.tool === "move";
     x = moved ? b.x : r.x; y = moved ? b.y : r.y;
@@ -98,7 +130,8 @@ export function drawingMarkup(d) {
 }
 
 export function drawingSvg(d) {
-  const xs = d.points.map((p) => p.x), ys = d.points.map((p) => p.y);
+  const points = d.connection?.points || d.routePoints || d.points;
+  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
   if (isSourceOperation(d)) {
     const r = operationBounds(d);
     xs.push(r.x, r.x + r.width); ys.push(r.y, r.y + r.height);
@@ -110,13 +143,15 @@ export function drawingSvg(d) {
 }
 
 export function drawingDescription(d) {
-  if(d.tool==="connection")return `Edit connection ${d.connection.from?.quote || "free endpoint"} → ${d.connection.to?.quote || "free endpoint"}${d.text?` “${d.text}”`: ""}`;
+  if(d.tool==='organize')return `${({group:'Group',ungroup:'Ungroup',lock:'Lock',unlock:'Unlock'})[d.organization.action]} ${d.organization.items.length} components`;
+  const route = d.connection?.routing || d.routing, routingLabel = route ? ` (${route}${(d.connection?.avoidBoxes || d.avoidBoxes) ? ', avoid boxes' : ''})` : '';
+  if(d.tool==="connection")return `Edit connection ${d.connection.from?.quote || "free endpoint"} → ${d.connection.to?.quote || "free endpoint"}${d.text?` “${d.text}”`: ""}${routingLabel}`;
   if (d.tool === "resize") return 'Resize “' + (d.start.quote || "component") + '” to ' + d.targetBounds.width + ' × ' + d.targetBounds.height;
   if (d.tool === "duplicate") return 'Duplicate “' + (d.start.quote || "component") + '” at (' + d.targetBounds.x + ', ' + d.targetBounds.y + ')';
   const label = d.text ? ` “${d.text}”` : "";
   if (d.tool === "move") return `Move “${d.start.quote || "component"}” to (${d.points[1].x}, ${d.points[1].y})`;
   if (d.tool === "delete") return `Delete “${d.start.quote || "component"}”`;
-  if (d.tool === "arrow") return `Connect ${d.start?.quote || "arrow start"} → ${d.end?.quote || "arrow end"}${label}`;
+  if (d.tool === "arrow") return `Connect ${d.start?.quote || "arrow start"} → ${d.end?.quote || "arrow end"}${label}${routingLabel}`;
   if (d.tool === "box") return `Add a box${label}`;
   if (d.tool === "text") return d.start?.quote ? `Change “${d.start.quote}” to${label}` : `Add text${label}`;
   return "Apply the sketched diagram change";

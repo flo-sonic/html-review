@@ -409,6 +409,114 @@ test("Shift selection aligns components and moves them together without editing 
   dom.window.close();
 });
 
+test("arrow keys nudge source selections precisely and group a held key for undo", () => {
+  const { dom, doc, window, layer, posts, shadow, canvas, pointer } = setup();
+  const before = serializeDocument(doc);
+  const key = (type, name, options = {}) => {
+    const event = new window.KeyboardEvent(type, { key: name, bubbles: true, composed: true, cancelable: true, ...options });
+    canvas.dispatchEvent(event); return event;
+  };
+  layer.configure({ enabled: true, tool: "select" });
+  pointer("pointerdown", 30, 80); pointer("pointerup", 30, 80);
+  assert.equal(shadow.activeElement, canvas, "selecting a component focuses the canvas");
+  assert.equal(key("keydown", "ArrowRight").defaultPrevented, true);
+  key("keydown", "ArrowRight", { repeat: true });
+  const moves = posts.filter(p => p.type === "eh:drawing");
+  assert.deepEqual(moves.map(p => p.drawing.points[1]), [{ x: 11, y: 50 }, { x: 12, y: 50 }]);
+  assert.equal(moves[0].historyGroup, moves[1].historyGroup);
+  key("keyup", "ArrowRight");
+  key("keydown", "ArrowRight");
+  assert.notEqual(posts.at(-1).historyGroup, moves[0].historyGroup, "a fresh press starts another undo step");
+  key("keydown", "ArrowDown", { shiftKey: true });
+  assert.deepEqual(posts.at(-1).drawing.points[1], { x: 13, y: 60 });
+  key("keydown", "ArrowLeft"); key("keydown", "ArrowUp");
+  assert.deepEqual(posts.at(-1).drawing.targetBounds, { x: 12, y: 59, width: 100, height: 60 });
+  assert.equal(shadow.querySelector(".drawing-editor").hidden, true);
+  assert.equal(serializeDocument(doc), before);
+  dom.window.close();
+});
+
+test("keyboard nudges apply to sketches and leave text editing and unselected pages alone", () => {
+  const { dom, doc, window, layer, posts, shadow, canvas, pointer } = setup();
+  const key = (options = {}, target = canvas) => {
+    const event = new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true, cancelable: true, ...options });
+    target.dispatchEvent(event); return event;
+  };
+  layer.configure({ enabled: true, tool: "select" });
+  assert.equal(key().defaultPrevented, false);
+  for (const tool of ["box", "arrow", "text"]) {
+    const sketch = normalizeDrawing({ ...arrow(), tool, start: null, end: null,
+      points: tool === "text" ? [{ x: 300, y: 180 }] : [{ x: 300, y: 180 }, { x: 420, y: 260 }] });
+    layer.restore([{ id: "c_sketch", kind: "drawing", drawing: sketch }]);
+    layer.activate("c_sketch"); posts.length = 0;
+    assert.equal(key().defaultPrevented, true);
+    assert.deepEqual(posts.at(-1).drawing.points, sketch.points.map(p => ({ x: p.x + 1, y: p.y })));
+    layer.saved(posts.at(-1).draftId, "c_sketch");
+  }
+  layer.restore([{ id: "c_sent", kind: "drawing", sent: true, drawing: normalizeDrawing({ ...arrow(), tool: "box", points: [{ x: 300, y: 180 }, { x: 420, y: 260 }] }) }]);
+  layer.activate("c_sent"); posts.length = 0;
+  assert.equal(key().defaultPrevented, false, "sent sketches cannot be moved");
+  pointer("pointerdown", 350, 220, { metaKey: true, shiftKey: true }); pointer("pointerup", 350, 220, { metaKey: true, shiftKey: true });
+  assert.equal(shadow.querySelectorAll(".drawing-selection-outline").length, 0, "sent sketches can still be deselected");
+  layer.restore([]); pointer("pointerdown", 30, 80); pointer("pointerup", 30, 80); posts.length = 0;
+  for (const options of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(key(options).defaultPrevented, false);
+  }
+  const otherInput = doc.createElement("input"); doc.body.append(otherInput);
+  assert.equal(key({}, otherInput).defaultPrevented, false);
+  assert.equal(posts.length, 0);
+  layer.configure({ enabled: true, tool: "text" }); pointer("pointerdown", 40, 70);
+  assert.equal(key({}, shadow.querySelector("textarea")).defaultPrevented, false);
+  assert.equal(posts.length, 0);
+  layer.configure({ enabled: false }); posts.length = 0;
+  assert.equal(key().defaultPrevented, false);
+  assert.equal(posts.length, 0);
+  dom.window.close();
+});
+
+test("Cmd+Shift and Ctrl+Shift select and drag components together without toggling a dragged member", () => {
+  for (const modifier of ["metaKey", "ctrlKey"]) {
+    const { dom, doc, window, layer, posts, shadow, canvas, pointer } = setup();
+    const before = serializeDocument(doc), options = { shiftKey: true, [modifier]: true };
+    layer.configure({ enabled: true, tool: "select" });
+    pointer("pointerdown", 30, 80); pointer("pointerup", 30, 80);
+    pointer("pointerdown", 230, 80, options); pointer("pointerup", 230, 80, options);
+    assert.equal(shadow.querySelector(".selection-count").textContent, "2 selected");
+    pointer("pointerdown", 30, 80, options); pointer("pointermove", 60, 100, options); pointer("pointerup", 60, 100, options);
+    let moves = posts.filter(p => p.type === "eh:drawing");
+    assert.deepEqual(moves.map(p => p.drawing.points[1]), [{ x: 40, y: 70 }, { x: 230, y: 70 }]);
+    assert.equal(moves[0].historyGroup, moves[1].historyGroup);
+    assert.equal(shadow.querySelector(".selection-count").textContent, "2 selected");
+    posts.length = 0;
+    const event = new window.KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, composed: true, cancelable: true });
+    canvas.dispatchEvent(event);
+    moves = posts.filter(p => p.type === "eh:drawing");
+    assert.deepEqual(moves.map(p => p.drawing.points[1]), [{ x: 40, y: 80 }, { x: 230, y: 80 }]);
+    assert.equal(moves[0].historyGroup, moves[1].historyGroup);
+    posts.length = 0;
+    pointer("pointerdown", 30, 80, options); pointer("pointerup", 30, 80, options);
+    assert.equal(shadow.querySelectorAll(".drawing-selection-outline").length, 1, "a modifier-click still toggles off");
+    assert.equal(posts.filter(p => p.type === "eh:drawing").length, 0);
+    assert.equal(serializeDocument(doc), before);
+    dom.window.close();
+  }
+});
+
+test("a modifier-drag can add a component and move the expanded selection in one gesture", () => {
+  const { dom, layer, posts, shadow, pointer } = setup();
+  layer.configure({ enabled: true, tool: "select" });
+  pointer("pointerdown", 30, 80); pointer("pointerup", 30, 80);
+  const options = { shiftKey: true, metaKey: true };
+  pointer("pointerdown", 230, 80, options); pointer("pointermove", 250, 110, options); pointer("pointerup", 250, 110, options);
+  assert.deepEqual(posts.filter(p => p.type === "eh:drawing").map(p => p.drawing.points[1]), [{ x: 30, y: 80 }, { x: 220, y: 80 }]);
+  assert.equal(shadow.querySelector(".selection-count").textContent, "2 selected");
+  posts.length = 0;
+  pointer("pointerdown", 30, 80, options); pointer("pointermove", 60, 100, options); pointer("pointerup", 30, 80, options);
+  assert.equal(posts.filter(p => p.type === "eh:drawing").length, 0, "returning a drag to its origin creates no move");
+  assert.equal(shadow.querySelector(".selection-count").textContent, "2 selected", "a drag is not treated as a deselection click");
+  dom.window.close();
+});
+
 test("box resizing, subsequent moves, and styled duplication preserve source and current dimensions",()=>{
   const {dom,window,doc,layer,posts,shadow,pointer}=setup();
   doc.getElementById("api").style.backgroundColor="#36a41d";

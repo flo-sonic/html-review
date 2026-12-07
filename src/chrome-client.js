@@ -309,7 +309,7 @@ function render() {
     edit.type = "button";
     edit.className = "jump edit-comment";
     edit.textContent = comment.kind === "drawing" ? "Label" : "Edit";
-    edit.hidden = comment.kind === "drawing" && isSourceOperation(comment.drawing) && comment.drawing.tool!=="connection";
+    edit.hidden = comment.kind === "drawing" && (comment.drawing.tool==='organize'||isSourceOperation(comment.drawing) && comment.drawing.tool!=="connection");
     edit.addEventListener("click", (event) => {
       event.stopPropagation();
       if (comment.kind === "drawing") {
@@ -677,9 +677,9 @@ function dropEditRow(label, kind) {
   });
 }
 
-function setActive(id, scroll) {
+function setActive(id, scroll, syncFrame = true) {
   state.active = id;
-  toFrame({ type: "eh:activate", id, scroll: !!scroll });
+  if (syncFrame) toFrame({ type: "eh:activate", id, scroll: !!scroll });
   render();
 }
 
@@ -793,6 +793,7 @@ function queueDrawing(msg) {
       const anchored = ref => ref?.drawingId ? { ...ref, drawingId: drawingIds.get(ref.drawingId) || ref.drawingId } : ref;
       const connection=c=>({...c,from:anchored(c.from),to:anchored(c.to)});
       const drawing = { ...msg.drawing, start: anchored(msg.drawing.start), end: anchored(msg.drawing.end),
+        ...(msg.drawing.organization?{organization:{...msg.drawing.organization,items:msg.drawing.organization.items.map(anchored)}}:{}),
         ...(msg.drawing.connection?{connection:connection(msg.drawing.connection)}:{}),...(msg.drawing.connections?{connections:msg.drawing.connections.map(connection)}:{}) };
       const result = await api(`/api/page/${key}/comment${targetId ? `/${encodeURIComponent(targetId)}` : ""}`, {
         method: targetId ? "PATCH" : "POST",
@@ -822,7 +823,7 @@ function configureDrawingMode(enabled, tool = state.drawingTool) {
   state.drawingTool = tool;
   cancelCompose();
   toFrame({ type: "eh:drawing-mode", enabled, tool, color: state.drawingColor, width: state.drawingWidth, dash: state.drawingDash });
-  const hints = { select: "Drag to move; resize with box handles. Select an arrow to drag its endpoints, reverse it, or edit its label. Connections follow moved boxes. Shift-click for alignment and spacing; Alt-click a label to select its box.", pen: "Drag to sketch a diagram change. Add details in its feedback card.", arrow: "Drag from one box to another to request a connection.", box: "Drag to draw a new box, then type its label.", text: "Click a label to replace it, or click empty space to add text." };
+  const hints = { select: "Drag or use arrow keys to move (Shift+arrow: 10 px). Cmd+Shift-click, Ctrl+Shift-click, or Shift-click to select several components, then drag any selected component to move them together. Resize with box handles. Select an arrow to reconnect, reverse, or edit its label. Connections follow moved boxes. Use Align or Space to arrange selections; Alt-click a label to select its box.", pen: "Drag to sketch a diagram change. Add details in its feedback card.", arrow: "Drag from one box to another to request a connection.", box: "Drag to draw a new box, then type its label.", text: "Click a label to replace it, or click empty space to add text." };
   $("drawingHint").textContent = hints[tool];
   render();
 }
@@ -897,7 +898,8 @@ window.addEventListener("message", async (event) => {
       if (!$("composeText").value.trim()) cancelCompose();
       break;
     case "eh:activate":
-      setActive(msg.id, false);
+      // The canvas already owns its selection; echoing would collapse a group.
+      setActive(msg.id, false, !state.drawingMode);
       break;
     case "eh:drawing":
       queueDrawing(msg);

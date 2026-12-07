@@ -487,6 +487,8 @@ export function createServer() {
             "Tool connection edits the existing connection.path and members instead of creating another arrow. connection.points is its final directed route; from/to are endpoint references with port (relative x/y within each box). Resolve ports against final moved/resized bounds, including drawingId copies. reversed records reversal and markerAtStart identifies an original start marker. Preserve native stroke, markers and routing style; update exact text through connection.label and preserve labelMembers badge styling. Moves/resizes include attached connections with final routes; apply them with the box and later explicit connection edits. " +
             "Use their `drawing` geometry, exact `text`, `start`/`end` element selectors and quotes, and `surface` reference " +
             "to implement the intended connections, boxes, label replacements, and sketches in the actual diagram source. " +
+            "Routing chooses straight, elbow, or curved geometry; waypoints are editable bends and avoidBoxes requests obstacle avoidance. Use connection.points or arrow routePoints as the final route, preserving stroke, marker, and label styling. Persist data-hr-routing, data-hr-avoid-boxes, and data-hr-waypoints (waypoints in native SVG coordinates) on native connections so routing remains editable. " +
+            "Tool organize applies organization.action to organization.items: group, ungroup, lock, or unlock. Resolve drawingId references to newly created components. Group assigns organization.groupId to data-hr-group on each component root and stores its members' selectors as a JSON data-hr-members attribute; preserve geometry and parentage. Ungroup removes those group attributes. Lock/unlock sets/removes data-hr-locked=true on each component and its members. Preserve this metadata across subsequent edits. " +
             "Points and bounds use document CSS pixels at the supplied viewport size; the SVG is a visual reference. " +
             "Keep the diagram's existing style and layout, and never paste the review overlay into the file. "
           : "") +
@@ -755,6 +757,7 @@ export function createServer() {
     "/drawing-preview.js": ["drawing-preview.js", CORS],
     "/drawing-connections.js": ["drawing-connections.js", CORS],
     "/drawing-history.js": ["drawing-history.js", CORS],
+    "/drawing-routing.js": ["drawing-routing.js", CORS],
   };
 
   /**

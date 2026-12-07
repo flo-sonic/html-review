@@ -1,5 +1,6 @@
 import { componentPreview, duplicatePreview } from "./drawing-preview.js";
 import { operationBounds } from "./drawing-layout.js";
+import { routePath, routeMiddle } from './drawing-routing.js';
 
 export function portAt(point, rect) {
   return { x: rect.width ? (point.x - rect.x) / rect.width : .5, y: rect.height ? (point.y - rect.y) / rect.height : .5 };
@@ -57,22 +58,29 @@ export function connectionPreview(d, id, context) {
   const copies=new Map(),c=d.connection,original=context.find(c.path);
   if(!original)return null;
   const group=duplicatePreview({...d,tool:"duplicate",box:null,targetBounds:d.start.bounds},id,{...context,onClone:(source,copy)=>copies.set(source,copy)});
-  const path=copies.get(original),matrix=original.getScreenCTM?.();
+  let path=copies.get(original);
+  const matrix=original.getScreenCTM?.();
   if(!path||!matrix)return null;
   const det=matrix.a*matrix.d-matrix.b*matrix.c;
   if(!det)return null;
   const local=p=>{const x=p.x-context.win.scrollX-matrix.e,y=p.y-context.win.scrollY-matrix.f;return {x:(matrix.d*x-matrix.c*y)/det,y:(matrix.a*y-matrix.b*x)/det};};
   const points=c.points.map(local),a=points[0],b=points.at(-1);
+  if (c.routing && path.localName !== 'path') {
+    const replacement=context.doc.createElementNS('http://www.w3.org/2000/svg','path');
+    for (const attr of path.attributes) replacement.setAttribute(attr.name,attr.value);
+    for (const name of ['x1','x2','y1','y2','points']) replacement.removeAttribute(name);
+    path.replaceWith(replacement); path=replacement;
+  }
   if(path.localName==="line") for(const [name,value] of Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y}))path.setAttribute(name,value);
   else if(path.localName==="polyline")path.setAttribute("points",points.map(p=>p.x+","+p.y).join(" "));
-  else path.setAttribute("d",points.map((p,i)=>(i?"L":"M")+p.x+","+p.y).join(" "));
+  else path.setAttribute("d",routePath(points,c.routing));
   const style=context.win.getComputedStyle(original);
   if(c.markerAtStart) { path.style.setProperty("marker-end",path.style.getPropertyValue("marker-start"));path.style.setProperty("marker-start","none"); }
   // CSS geometry declarations would otherwise override the cloned attributes.
   for(const name of ["d","x1","y1","x2","y2"])path.style.removeProperty(name);
   const old=c.originalPoints[Math.floor((c.originalPoints.length-1)/2)],now=c.points[Math.floor((c.points.length-1)/2)];
   const oldMid=c.originalPoints.length===2?{x:(c.originalPoints[0].x+c.originalPoints[1].x)/2,y:(c.originalPoints[0].y+c.originalPoints[1].y)/2}:old;
-  const newMid=c.points.length===2?{x:(c.points[0].x+c.points[1].x)/2,y:(c.points[0].y+c.points[1].y)/2}:now;
+  const newMid=c.routing?routeMiddle(c.points):c.points.length===2?{x:(c.points[0].x+c.points[1].x)/2,y:(c.points[0].y+c.points[1].y)/2}:now;
   for(const ref of c.labelMembers||[]) {
     const source=context.find(ref),copy=copies.get(source),m=source?.getScreenCTM?.();
     if(!copy||!m)continue;
