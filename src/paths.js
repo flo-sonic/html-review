@@ -5,11 +5,25 @@ import fs from "node:fs";
 
 // Bump this when the CLI and detached server no longer share the same request
 // contract. A new CLI must not silently reuse an older background server.
-export const SERVER_PROTOCOL = 15;
+export const SERVER_PROTOCOL = 16;
+
+let migrated = false;
 
 export function stateDir() {
-  const override = process.env.HUMAN_REVIEW_STATE_DIR;
-  return override ? path.resolve(override) : path.join(homedir(), ".human-review");
+  const override = process.env.HTML_REVIEW_STATE_DIR;
+  if (override) return path.resolve(override);
+  const dir = path.join(homedir(), ".html-review");
+  if (!migrated) {
+    migrated = true;
+    // Before the rename, state lived in ~/.human-review. Move it once so unsent
+    // feedback and review history survive; an older server still running there
+    // is replaced through the protocol check.
+    const legacy = path.join(homedir(), ".human-review");
+    try {
+      if (!fs.existsSync(dir) && fs.existsSync(legacy)) fs.renameSync(legacy, dir);
+    } catch {}
+  }
+  return dir;
 }
 
 export function statePath() {
@@ -41,7 +55,7 @@ export function localUrl(target) {
     throw new Error(`Invalid localhost URL: ${value}`);
   }
   if (!LOOPBACK_HOSTS.has(parsed.hostname)) {
-    throw new Error("human-review URL support is limited to localhost, 127.0.0.1, and [::1].");
+    throw new Error("html-review URL support is limited to localhost, 127.0.0.1, and [::1].");
   }
   if (parsed.username || parsed.password) {
     throw new Error("Localhost review URLs cannot contain credentials.");

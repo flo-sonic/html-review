@@ -4,7 +4,7 @@ node_modules/
 .DS_Store
 
 # Local review state, never committed
-.human-review/
+.html-review/
 
 # Local launch and review artifacts
 output/

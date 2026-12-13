@@ -2,7 +2,7 @@
 
 Edit HTML and Markdown files directly, leave comments like a Google Doc, redraw architecture diagrams, and send all your feedback to your AI agent at once.
 
-![HTML Review demo: edit text, comment, sketch a new box and arrow, re-route a connection, snap a box into place, send to the agent, and compare the result](assets/human-review-hero.gif)
+![HTML Review demo: edit text, comment, sketch a new box and arrow, re-route a connection, snap a box into place, send to the agent, and compare the result](assets/html-review-hero.gif)
 
 <sub>30 seconds, start to finish: a direct text edit, a comment, a new box and arrow, an elbow re-route, a snapped move, one Send, and a side-by-side diff of what the agent changed.</sub>
 
@@ -29,37 +29,39 @@ Then the agent changes the file and you have to check whether it understood ever
 
 ## How to install HTML Review
 
-The easiest way to install the `/human-review` skill is to paste this into ChatGPT, Claude Code, Codex, or your favorite coding agent:
+The easiest way to install the `/html-review` skill is to paste this into ChatGPT, Claude Code, Codex, or your favorite coding agent:
 
 ```text
-Install the /human-review skill globally from https://github.com/petergyang/human-review
+Install the /html-review skill globally from https://github.com/flo-sonic/html-review
 ```
 
 You can also install it with `npx`:
 
 ```sh
-npx -y human-review setup --global
+npx -y html-review setup --global
 ```
+
+Upgrading from `human-review`? Run setup again: it replaces the old `/human-review` skill and its AGENTS.md block, and your saved reviews move from `~/.human-review` to `~/.html-review` automatically.
 
 ## How to use HTML Review
 
-![HTML Review visual editor](assets/human-review.png)
+![HTML Review visual editor](assets/html-review.png)
 
-Open an HTML or Markdown file with the `/human-review` skill:
+Open an HTML or Markdown file with the `/html-review` skill:
 
 ```text
-/human-review (your file)
+/html-review (your file)
 ```
 
 Review a page running on localhost:
 
 ```text
-/human-review (localhost URL)
+/html-review (localhost URL)
 ```
 
 HTML Review opens the file in your browser. Make direct edits, leave comments, and click Send. Your agent receives all your feedback in one batch, updates the source, and refreshes the page for another review.
 
-The standalone CLI does not launch an AI agent. Paste the review panel's **Copy agent prompt** into your agent chat so it can run `human-review poll`, read the feedback, and apply it. Running that command yourself in a terminal only prints JSON. A batch being read does not mean its changes are applied; the agent should use `--ack` only after updating the source.
+The standalone CLI does not launch an AI agent. Paste the review panel's **Copy agent prompt** into your agent chat so it can run `html-review poll`, read the feedback, and apply it. Running that command yourself in a terminal only prints JSON. A batch being read does not mean its changes are applied; the agent should use `--ack` only after updating the source.
 
 In Claude Code, the agent waits in the background and picks up your feedback the moment you hit Send. In Codex and other agents, it waits during its turn; if the turn already ended, send a message and it picks the feedback up. Closing the tab or clicking End review releases the agent either way. Feedback you never sent is kept, and the next time you open that page you can restore or discard it.
 
@@ -113,7 +115,7 @@ To review your own file from a checkout, run `node src/cli.js /path/to/your/diag
 
 ## What’s inside
 
-- [`cli.js`](src/cli.js) contains the `human-review`, `poll`, `status`, and `setup` commands.
+- [`cli.js`](src/cli.js) contains the `html-review`, `poll`, `status`, and `setup` commands.
 - [`server.js`](src/server.js) runs the local review session.
 - [`sdk.js`](src/sdk.js) handles editing, comments, highlights, and feedback.
 - [`chrome-client.js`](src/chrome-client.js) contains the visual review interface.

@@ -5,11 +5,11 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "human-review-lifecycle-"));
-process.env.HUMAN_REVIEW_STATE_DIR = path.join(tmp, "state");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "html-review-lifecycle-"));
+process.env.HTML_REVIEW_STATE_DIR = path.join(tmp, "state");
 // Short graces so the suite stays fast; the real values are seconds.
-process.env.HUMAN_REVIEW_CLOSE_GRACE_MS = "150";
-process.env.HUMAN_REVIEW_NO_REVIEW_GRACE_MS = "300";
+process.env.HTML_REVIEW_CLOSE_GRACE_MS = "150";
+process.env.HTML_REVIEW_NO_REVIEW_GRACE_MS = "300";
 
 const { start } = await import("../src/server.js");
 
@@ -24,7 +24,7 @@ function request(port, token, { method = "GET", route = "/", body = null, header
         // Node's client only chunks bodies on POST/PUT/PATCH; a DELETE body
         // needs an explicit length or it trails the request as garbage.
         headers: {
-          ...(token ? { "x-human-review-token": token } : {}),
+          ...(token ? { "x-html-review-token": token } : {}),
           ...(body ? { "content-type": "application/json", "content-length": String(Buffer.byteLength(JSON.stringify(body))) } : {}),
           ...headers,
         },
@@ -52,7 +52,7 @@ function poll(port, token, target, { ack = false } = {}) {
   const state = { settled: false, req: null };
   state.promise = new Promise((resolve, reject) => {
     const req = http.request(
-      { host: "127.0.0.1", port, path: `/api/poll?target=${encodeURIComponent(target)}${ack ? "&ack=1" : ""}`, headers: { "x-human-review-token": token } },
+      { host: "127.0.0.1", port, path: `/api/poll?target=${encodeURIComponent(target)}${ack ? "&ack=1" : ""}`, headers: { "x-html-review-token": token } },
       (res) => {
         let raw = "";
         res.setEncoding("utf8");
@@ -371,7 +371,7 @@ test("edit text is cut with an explicit marker instead of silently at 4k", async
   const cut = await edit(port, token, opened.key, { label: "p 2", before: "Beta", after: huge });
   const row = cut.page.edits.find((e) => e.label === "p 2");
   assert.equal(row.truncated, true);
-  assert.match(row.after, /…\[truncated by human-review\]$/);
+  assert.match(row.after, /…\[truncated by html-review\]$/);
   await send(port, token, opened.key, opened.sessionId);
   const batch = await poll(port, token, file).promise;
   assert.equal(batch.pages[0].edits.find((e) => e.label === "p 2").truncated, true);

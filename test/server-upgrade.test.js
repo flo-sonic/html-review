@@ -6,12 +6,12 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 
 test("a newer server replaces an older protocol even when it holds the server lock",async t=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"human-review-upgrade-"));
-  process.env.HUMAN_REVIEW_STATE_DIR=tmp;
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"html-review-upgrade-"));
+  process.env.HTML_REVIEW_STATE_DIR=tmp;
   const {SERVER_PROTOCOL}=await import("../src/paths.js");
   const source=[
     'const fs=require("node:fs"),http=require("node:http"),path=require("node:path");',
-    'const dir=process.env.HUMAN_REVIEW_STATE_DIR;',
+    'const dir=process.env.HTML_REVIEW_STATE_DIR;',
     'const server=http.createServer((req,res)=>{res.setHeader("content-type","application/json");res.end(JSON.stringify({ok:true,pid:process.pid,protocol:'+ (SERVER_PROTOCOL-1)+'}));});',
     'server.listen(0,"127.0.0.1",()=>{fs.writeFileSync(path.join(dir,"server.lock"),String(process.pid));fs.writeFileSync(path.join(dir,"server.json"),JSON.stringify({pid:process.pid,port:server.address().port,protocol:'+(SERVER_PROTOCOL-1)+'}));process.stdout.write("ready");});',
     'process.on("SIGTERM",()=>process.exit(0));process.on("exit",()=>{try{fs.unlinkSync(path.join(dir,"server.lock"));}catch{}});',

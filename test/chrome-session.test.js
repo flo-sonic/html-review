@@ -19,7 +19,7 @@ test("page refreshes keep session context and clear stale cross-page counts", ()
 });
 
 test("reading feedback leaves an agent handoff until the batch is acknowledged", () => {
-  const command = "human-review poll '/tmp/architecture diagram.html'";
+  const command = "html-review poll '/tmp/architecture diagram.html'";
   for (const state of ["stranded", "working", "queued"]) {
     const handoff = feedbackHandoff(state, `  ${command}  `);
     assert.equal(handoff.visible, true, `${state} still needs source application`);
