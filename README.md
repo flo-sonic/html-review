@@ -1,12 +1,10 @@
-# Human Review
+# HTML Review
 
 Edit HTML and Markdown files directly, leave comments like a Google Doc, redraw architecture diagrams, and send all your feedback to your AI agent at once.
 
 ![Human Review demo: edit text, comment, sketch a new box and arrow, re-route a connection, snap a box into place, send to the agent, and compare the result](assets/human-review-hero.gif)
 
 <sub>30 seconds, start to finish: a direct text edit, a comment, a new box and arrow, an elbow re-route, a snapped move, one Send, and a side-by-side diff of what the agent changed.</sub>
-
-[Read the full launch post](https://creatoreconomy.so/p/use-my-human-review-skill-to-edit-html-markdown-visually) · [Watch the original walkthrough](https://github.com/user-attachments/assets/7cab09c9-eaa0-4e8b-984d-2925e810b5c2)
 
 ## Highlights
 
