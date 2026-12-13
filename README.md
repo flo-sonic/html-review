@@ -2,7 +2,7 @@
 
 Edit HTML and Markdown files directly, leave comments like a Google Doc, redraw architecture diagrams, and send all your feedback to your AI agent at once.
 
-![Human Review demo: edit text, comment, sketch a new box and arrow, re-route a connection, snap a box into place, send to the agent, and compare the result](assets/human-review-hero.gif)
+![HTML Review demo: edit text, comment, sketch a new box and arrow, re-route a connection, snap a box into place, send to the agent, and compare the result](assets/human-review-hero.gif)
 
 <sub>30 seconds, start to finish: a direct text edit, a comment, a new box and arrow, an elbow re-route, a snapped move, one Send, and a side-by-side diff of what the agent changed.</sub>
 
@@ -27,9 +27,9 @@ Sometimes you want to change one sentence yourself. Instead, you end up typing:
 
 Then the agent changes the file and you have to check whether it understood every instruction. This gets even harder when you’re reviewing a long plan, Markdown document, landing page, or multi-page website.
 
-## How to install /human-review
+## How to install HTML Review
 
-The easiest way to install the skill is to paste this into ChatGPT, Claude Code, Codex, or your favorite coding agent:
+The easiest way to install the `/human-review` skill is to paste this into ChatGPT, Claude Code, Codex, or your favorite coding agent:
 
 ```text
 Install the /human-review skill globally from https://github.com/petergyang/human-review
@@ -41,11 +41,11 @@ You can also install it with `npx`:
 npx -y human-review setup --global
 ```
 
-## How to use /human-review
+## How to use HTML Review
 
-![Human Review visual editor](assets/human-review.png)
+![HTML Review visual editor](assets/human-review.png)
 
-Open an HTML or Markdown file:
+Open an HTML or Markdown file with the `/human-review` skill:
 
 ```text
 /human-review (your file)
@@ -57,7 +57,7 @@ Review a page running on localhost:
 /human-review (localhost URL)
 ```
 
-Human Review opens the file in your browser. Make direct edits, leave comments, and click Send. Your agent receives all your feedback in one batch, updates the source, and refreshes the page for another review.
+HTML Review opens the file in your browser. Make direct edits, leave comments, and click Send. Your agent receives all your feedback in one batch, updates the source, and refreshes the page for another review.
 
 The standalone CLI does not launch an AI agent. Paste the review panel's **Copy agent prompt** into your agent chat so it can run `human-review poll`, read the feedback, and apply it. Running that command yourself in a terminal only prints JSON. A batch being read does not mean its changes are applied; the agent should use `--ack` only after updating the source.
 
@@ -107,7 +107,7 @@ Architecture drawings are requests for your agent to apply to the diagram source
 
 Diff is available for HTML file reviews. HTML is snapshotted; external assets use their current versions.
 
-I use Human Review to edit AI-generated plans, update landing pages, review localhost apps, and remove the extra copy AI likes to add to UX.
+I use HTML Review to edit AI-generated plans, update landing pages, review localhost apps, and remove the extra copy AI likes to add to UX.
 
 To review your own file from a checkout, run `node src/cli.js /path/to/your/diagram.html`.
 
@@ -119,9 +119,9 @@ To review your own file from a checkout, run `node src/cli.js /path/to/your/diag
 - [`chrome-client.js`](src/chrome-client.js) contains the visual review interface.
 - [`drawing-ui.js`](src/drawing-ui.js) provides the architecture drawing layer; [`drawing.js`](src/drawing.js) validates and renders its portable feedback; [`drawing-routing.js`](src/drawing-routing.js) computes straight, elbow, and curved connection routes.
 - [`markdown.js`](src/markdown.js) renders Markdown files for review.
-- [`SKILL.md`](src/SKILL.md) teaches Claude Code, Codex, and other agents how to use Human Review.
+- [`SKILL.md`](src/SKILL.md) teaches Claude Code, Codex, and other agents how to use HTML Review.
 
-Everything runs on your computer. Human Review doesn’t require an account, cloud service, database, or API key.
+Everything runs on your computer. HTML Review doesn’t require an account, cloud service, database, or API key.
 
 ## Want more great AI skills?
 
