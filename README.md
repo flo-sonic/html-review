@@ -45,8 +45,6 @@ Upgrading from `human-review`? Run setup again: it replaces the old `/human-revi
 
 ## How to use HTML Review
 
-![HTML Review visual editor](assets/html-review.png)
-
 Open an HTML or Markdown file with the `/html-review` skill:
 
 ```text
