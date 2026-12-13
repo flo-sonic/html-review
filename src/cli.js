@@ -10,15 +10,15 @@ import { installSkills, shellQuote } from "./setup.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
 
-const HELP = `human-review ${pkg.version}
+const HELP = `html-review ${pkg.version}
 
-  human-review <file-or-localhost-url> Open a file or localhost page for review
-  human-review poll <target>          Block until the user hits Send, then print the batch as JSON
+  html-review <file-or-localhost-url> Open a file or localhost page for review
+  html-review poll <target>          Block until the user hits Send, then print the batch as JSON
       --ack                        Acknowledge the last batch, then wait for the next
       --timeout <secs>             Give up with {"status":"timeout"} after this long (default: wait for Send)
-  human-review status <target>        Report whether feedback is waiting, without blocking
-  human-review setup                  Teach Claude Code / Codex how to use human-review
-  human-review setup --global         ...for every project, not just this one
+  html-review status <target>        Report whether feedback is waiting, without blocking
+  html-review setup                  Teach Claude Code / Codex how to use html-review
+  html-review setup --global         ...for every project, not just this one
 
 Everything runs locally. No account, no cloud, no database.
 `;
@@ -42,7 +42,7 @@ function request(server, options, body) {
         host: "127.0.0.1",
         port,
         ...options,
-        headers: { ...(token ? { "x-human-review-token": token } : {}), ...(options.headers || {}) },
+        headers: { ...(token ? { "x-html-review-token": token } : {}), ...(options.headers || {}) },
       },
       (res) => {
         let raw = "";
@@ -87,7 +87,7 @@ async function ensureServer() {
     // version answers /health too, and must not be adopted here.
     if (record?.protocol === SERVER_PROTOCOL && record.port && (await alive(record.port))) return record;
   }
-  throw new Error("Could not start the local human-review server.");
+  throw new Error("Could not start the local html-review server.");
 }
 
 function openBrowser(url) {
@@ -119,7 +119,7 @@ async function openCommand(input) {
   openBrowser(url);
   console.log(`Reviewing ${target.kind === "url" ? target.value : path.basename(target.value)}`);
   console.log(url);
-  console.log(`\nAsk your AI agent to run this from its chat; it returns feedback when you click Send:\n  human-review poll ${shellQuote(target.value)}\nRunning it yourself in a terminal only prints JSON; it does not start an agent.`);
+  console.log(`\nAsk your AI agent to run this from its chat; it returns feedback when you click Send:\n  html-review poll ${shellQuote(target.value)}\nRunning it yourself in a terminal only prints JSON; it does not start an agent.`);
 }
 
 /**
@@ -142,7 +142,7 @@ function pollOnce(server, target, ack, timeoutMs) {
         port: server.port,
         method: "GET",
         path: `/api/poll?${query}`,
-        headers: { "x-human-review-token": server.token || "" },
+        headers: { "x-html-review-token": server.token || "" },
       },
       (res) => {
         let raw = "";
@@ -186,8 +186,8 @@ function printTimeout(waitedSecs, { capped = false } = {}) {
     status: "timeout",
     waited_seconds: waitedSecs,
     next_step: capped
-      ? "Nothing arrived in 12 hours. Run `human-review status <target>`: if the review is still open, start the same background poll again; otherwise stop."
-      : "No feedback yet. Run the same poll command again to keep waiting, or `human-review status <target>` to check without blocking.",
+      ? "Nothing arrived in 12 hours. Run `html-review status <target>`: if the review is still open, start the same background poll again; otherwise stop."
+      : "No feedback yet. Run the same poll command again to keep waiting, or `html-review status <target>` to check without blocking.",
   };
   return writeStdout(`${JSON.stringify(payload, null, 2)}\n`);
 }
@@ -240,7 +240,7 @@ async function pollCommand(input, { ack = false, timeoutSecs = 0 } = {}) {
         await writeStdout(`${JSON.stringify(batch, null, 2)}\n`);
         return;
       } catch {
-        process.stderr.write("Unexpected response from the human-review server; retrying.\n");
+        process.stderr.write("Unexpected response from the html-review server; retrying.\n");
       }
     }
     // An empty or garbled answer means the server closed the request without
@@ -335,11 +335,11 @@ function parsePollArgs(rest) {
 try {
   if (argv[0] === "poll") {
     const { file, ack, timeoutSecs } = parsePollArgs(argv.slice(1));
-    if (!file) throw new Error("Usage: human-review poll <file-or-localhost-url> [--ack] [--timeout <secs>]");
+    if (!file) throw new Error("Usage: html-review poll <file-or-localhost-url> [--ack] [--timeout <secs>]");
     await pollCommand(file, { ack, timeoutSecs });
   } else if (argv[0] === "status") {
     const file = argv.find((a, i) => i > 0 && !a.startsWith("-"));
-    if (!file) throw new Error("Usage: human-review status <file-or-localhost-url>");
+    if (!file) throw new Error("Usage: html-review status <file-or-localhost-url>");
     await statusCommand(file);
   } else if (argv[0] === "setup") {
     const isGlobal = argv.includes("--global") || argv.includes("-g");

@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "human-review-test-"));
-process.env.HUMAN_REVIEW_STATE_DIR = path.join(tmp, "state");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "html-review-test-"));
+process.env.HTML_REVIEW_STATE_DIR = path.join(tmp, "state");
 
 const { Store, atomicWrite, resolveAsset } = await import("../src/state.js");
 const { canonicalTarget, localUrl, targetKey } = await import("../src/paths.js");
@@ -30,10 +30,10 @@ test("the pristine copy lives in its own file, not in state.json, and a legacy i
   const file = page("pristine.html", "<h1>big</h1>");
   const big = `<h1>big</h1>${"<p>filler</p>".repeat(500)}`;
   const { key } = store.openPage(file, big);
-  const stateFile = path.join(process.env.HUMAN_REVIEW_STATE_DIR, "state.json");
+  const stateFile = path.join(process.env.HTML_REVIEW_STATE_DIR, "state.json");
   const raw = fs.readFileSync(stateFile, "utf8");
   assert.doesNotMatch(raw, /filler/, "state.json no longer embeds whole documents");
-  const copy = path.join(process.env.HUMAN_REVIEW_STATE_DIR, "pristine", `${key}.html`);
+  const copy = path.join(process.env.HTML_REVIEW_STATE_DIR, "pristine", `${key}.html`);
   assert.equal(fs.readFileSync(copy, "utf8"), big);
   assert.equal(new Store().page(key).pristine, big, "a fresh store reads the copy back");
 
@@ -143,7 +143,7 @@ test("stale pages and pages whose file vanished are pruned on load", () => {
 });
 
 function statePathFor() {
-  return path.join(process.env.HUMAN_REVIEW_STATE_DIR, "state.json");
+  return path.join(process.env.HTML_REVIEW_STATE_DIR, "state.json");
 }
 
 test("sent batches persist across a restart, and an ack stays acked", () => {
@@ -239,7 +239,7 @@ function recordWaits(slept) {
   };
 }
 
-const orphans = (dir) => fs.readdirSync(dir).filter((n) => n.endsWith(".human-review.tmp"));
+const orphans = (dir) => fs.readdirSync(dir).filter((n) => n.endsWith(".html-review.tmp"));
 const scratch = (name) => fs.mkdtempSync(path.join(tmp, name));
 
 function capture(fn) {

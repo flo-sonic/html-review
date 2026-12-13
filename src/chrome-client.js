@@ -1,5 +1,5 @@
 /**
- * human-review chrome. Owns the rail UI and every call to the local server.
+ * html-review chrome. Owns the rail UI and every call to the local server.
  * It never touches the artifact DOM directly — the SDK does that, over
  * postMessage, because the artifact iframe lives on the other loopback
  * hostname: a separate origin that can never reach this page or its token.
@@ -61,7 +61,7 @@ const drawingHistory = new DrawingHistory(historyStorage);
 async function api(path, options) {
   const res = await fetch(path, {
     ...options,
-    headers: { "content-type": "application/json", "x-human-review-token": state.token, ...(options && options.headers) },
+    headers: { "content-type": "application/json", "x-html-review-token": state.token, ...(options && options.headers) },
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
@@ -219,7 +219,7 @@ function render() {
   const page = state.page;
   if (!page) return;
   comparison.render();
-  document.title = page.filename || 'human-review';
+  document.title = page.filename || 'html-review';
 
   const comments = page.comments || [];
   const edits = page.edits || [];
@@ -959,7 +959,7 @@ window.addEventListener("message", async (event) => {
       try {
         const saved = await fetch(`/api/page/${state.key}/asset?type=${encodeURIComponent(msg.assetType || "")}`, {
           method: "POST",
-          headers: { "content-type": "application/octet-stream", "x-human-review-token": state.token },
+          headers: { "content-type": "application/octet-stream", "x-html-review-token": state.token },
           body: msg.bytes,
         });
         const data = await saved.json();
@@ -1146,7 +1146,7 @@ window.addEventListener("pagehide", () => {
     fetch(`/api/session/${state.sessionId}/away`, {
       method: "POST",
       keepalive: true,
-      headers: { "x-human-review-token": state.token },
+      headers: { "x-html-review-token": state.token },
     }).catch(() => {});
   } catch {}
 });
@@ -1218,7 +1218,7 @@ $("handle").addEventListener("click", () => {
   handle.title = collapsed ? "Show comments panel" : "Hide comments panel";
   handle.setAttribute("aria-label", handle.title);
   try {
-    localStorage.setItem("human-review:collapsed", collapsed ? "1" : "0");
+    localStorage.setItem("html-review:collapsed", collapsed ? "1" : "0");
   } catch {}
 });
 
@@ -1226,7 +1226,7 @@ $("theme").addEventListener("click", () => {
   const dark = document.documentElement.dataset.theme !== "dark";
   applyTheme(dark);
   try {
-    localStorage.setItem("human-review:theme", dark ? "dark" : "light");
+    localStorage.setItem("html-review:theme", dark ? "dark" : "light");
   } catch {}
 });
 
@@ -1313,7 +1313,7 @@ function connect() {
     rebootstrap().then((ok) => {
       if (finished) return;
       if (ok) connect();
-      else showEnded("This review session expired. Run human-review on this page again to reopen it.");
+      else showEnded("This review session expired. Run html-review on this page again to reopen it.");
     });
   };
 }
@@ -1322,13 +1322,13 @@ function connect() {
 
 (async function start() {
   try {
-    applyTheme(localStorage.getItem("human-review:theme") === "dark");
-    if (localStorage.getItem("human-review:collapsed") === "1") $("handle").click();
+    applyTheme(localStorage.getItem("html-review:theme") === "dark");
+    if (localStorage.getItem("html-review:collapsed") === "1") $("handle").click();
   } catch {}
 
   const bootstrap = await api(`/api/session/${state.sessionId}/page`).catch(() => null);
   if (!bootstrap) {
-    showEnded("This review session has ended. Run human-review on the page again to reopen it.");
+    showEnded("This review session has ended. Run html-review on the page again to reopen it.");
     return;
   }
   if (bootstrap.page) state.pollCommand = bootstrap.page.pollCommand;

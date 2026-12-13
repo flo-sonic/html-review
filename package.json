@@ -1,19 +1,19 @@
 {
-  "name": "human-review",
+  "name": "html-review",
   "version": "0.8.2",
   "description": "Review and edit agent-generated files and localhost pages in the browser, then send the whole batch back to your agent.",
   "author": "Peter Yang",
-  "homepage": "https://github.com/petergyang/human-review#readme",
+  "homepage": "https://github.com/flo-sonic/html-review#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/petergyang/human-review.git"
+    "url": "https://github.com/flo-sonic/html-review.git"
   },
   "bugs": {
-    "url": "https://github.com/petergyang/human-review/issues"
+    "url": "https://github.com/flo-sonic/html-review/issues"
   },
   "type": "module",
   "bin": {
-    "human-review": "src/cli.js"
+    "html-review": "src/cli.js"
   },
   "files": [
     "src",

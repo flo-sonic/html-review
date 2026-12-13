@@ -6,8 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { once } from "node:events";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "human-review-url-"));
-process.env.HUMAN_REVIEW_STATE_DIR = path.join(tmp, "state");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "html-review-url-"));
+process.env.HTML_REVIEW_STATE_DIR = path.join(tmp, "state");
 
 const { start } = await import("../src/server.js");
 
@@ -20,7 +20,7 @@ function request(port, token, { method = "GET", route = "/", body = null } = {})
         method,
         path: route,
         headers: {
-          "x-human-review-token": token,
+          "x-html-review-token": token,
           ...(body ? { "content-type": "application/json" } : {}),
         },
       },

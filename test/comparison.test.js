@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { comparisonRequests, requestOutcome, diagramChanges } from '../src/comparison.js';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'human-review-comparison-'));
-process.env.HUMAN_REVIEW_STATE_DIR = path.join(tmp, 'state');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'html-review-comparison-'));
+process.env.HTML_REVIEW_STATE_DIR = path.join(tmp, 'state');
 const { Store } = await import('../src/state.js');
 const { start } = await import('../src/server.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -67,7 +67,7 @@ async function harness(t, name) {
   let server = await start(0);
   t.after(() => server.dispose());
   const api = async (route, body, method = body ? 'POST' : 'GET') => {
-    const res = await fetch('http://127.0.0.1:' + server.port + route, { method, headers: { 'x-human-review-token': server.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const res = await fetch('http://127.0.0.1:' + server.port + route, { method, headers: { 'x-html-review-token': server.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     assert.equal(res.status, 200, await res.clone().text()); return res.json();
   };
   let opened = await api('/api/session', { file });
@@ -77,7 +77,7 @@ async function harness(t, name) {
   const poll = () => api('/api/poll?target=' + encodeURIComponent(file));
   const ack = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:' + server.port + '/api/poll?target=' + encodeURIComponent(file) + '&ack=1', { headers: { 'x-human-review-token': server.token }, signal: AbortSignal.timeout(150) });
+      const res = await fetch('http://127.0.0.1:' + server.port + '/api/poll?target=' + encodeURIComponent(file) + '&ack=1', { headers: { 'x-html-review-token': server.token }, signal: AbortSignal.timeout(150) });
       return await res.json();
     } catch (err) { if (err.name !== 'TimeoutError') throw err; return null; }
   };

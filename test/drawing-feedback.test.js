@@ -5,8 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "human-review-drawings-"));
-process.env.HUMAN_REVIEW_STATE_DIR = path.join(tmp, "state");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "html-review-drawings-"));
+process.env.HTML_REVIEW_STATE_DIR = path.join(tmp, "state");
 const { start } = await import("../src/server.js");
 const drawing = (text = "calls") => ({ tool: "arrow", points: [{ x: 50, y: 70 }, { x: 250, y: 70 }], color: "#e34b39", width: 3, text,
   viewport: { width: 1024, height: 768 }, surface: null,
@@ -20,7 +20,7 @@ test("drawings persist, ship with other feedback, and revised labels survive an 
   t.after(() => server.dispose());
   const request = async (route, method = "GET", body) => {
     const response = await fetch('http://127.0.0.1:' + server.port + route, {
-      method, headers: { "x-human-review-token": server.token, "content-type": "application/json" },
+      method, headers: { "x-html-review-token": server.token, "content-type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     assert.equal(response.status, 200, await response.clone().text());
@@ -77,7 +77,7 @@ test("drawing payloads are validated and discarded through the normal review lif
   fs.writeFileSync(file, original);
   const server = await start(0); t.after(() => server.dispose());
   const request = (route, body) => fetch('http://127.0.0.1:' + server.port + route, {
-    method: "POST", headers: { "x-human-review-token": server.token, "content-type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: { "x-html-review-token": server.token, "content-type": "application/json" }, body: JSON.stringify(body),
   });
   const opened = await (await request("/api/session", { file })).json();
   const route = '/api/page/' + opened.key;
@@ -95,7 +95,7 @@ test("component moves persist through restart and later deletions survive acknow
   fs.writeFileSync(file, original);
   let server = await start(0); t.after(() => server.dispose());
   const request = async (route, method = "GET", body) => {
-    const response = await fetch('http://127.0.0.1:' + server.port + route, { method, headers: { "x-human-review-token": server.token, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const response = await fetch('http://127.0.0.1:' + server.port + route, { method, headers: { "x-html-review-token": server.token, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     assert.equal(response.status, 200, await response.clone().text()); return response.json();
   };
   let opened = await request("/api/session", "POST", { file });
@@ -128,7 +128,7 @@ test("resize and styled duplicate requests survive restart, revisions and acknow
   fs.writeFileSync(file,original);
   let server=await start(0);t.after(()=>server.dispose());
   const request=async (route,method="GET",body)=>{
-    const res=await fetch("http://127.0.0.1:"+server.port+route,{method,headers:{"x-human-review-token":server.token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
+    const res=await fetch("http://127.0.0.1:"+server.port+route,{method,headers:{"x-html-review-token":server.token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
     assert.equal(res.status,200,await res.clone().text());return res.json();
   };
   let opened=await request("/api/session","POST",{file}),route="/api/page/"+opened.key;
@@ -159,7 +159,7 @@ test("connection reconnection and attached routes survive restart, Send and ackn
   const file=path.join(tmp,"connections.html"),original='<svg><rect id="api"/><rect id="db"/><line id="link"/><text id="label">calls</text></svg>';
   fs.writeFileSync(file,original);let server=await start(0);t.after(()=>server.dispose());
   const request=async(route,method="GET",body)=>{
-    const response=await fetch("http://127.0.0.1:"+server.port+route,{method,headers:{"x-human-review-token":server.token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
+    const response=await fetch("http://127.0.0.1:"+server.port+route,{method,headers:{"x-html-review-token":server.token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
     assert.equal(response.status,200,await response.clone().text());return response.json();
   };
   let opened=await request("/api/session","POST",{file});const route="/api/page/"+opened.key;

@@ -81,15 +81,15 @@ test('standard history commands distinguish undo and redo without intercepting c
 });
 
 test('server history restores stable request IDs, persists recovery and refuses sent or stale changes', async t => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'human-review-history-'));
-  process.env.HUMAN_REVIEW_STATE_DIR = path.join(tmp, 'state');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'html-review-history-'));
+  process.env.HTML_REVIEW_STATE_DIR = path.join(tmp, 'state');
   const { start } = await import('../src/server.js');
   let server = await start();
   t.after(() => { server.dispose(); fs.rmSync(tmp, { recursive: true, force: true }); });
   const file = path.join(tmp, 'diagram.html'); fs.writeFileSync(file, '<svg><rect id="box"/><text>API</text></svg>');
   async function request(route, body, method = 'POST') {
     const res = await fetch('http://127.0.0.1:' + server.port + route, { method,
-      headers: { 'content-type': 'application/json', 'x-human-review-token': server.token },
+      headers: { 'content-type': 'application/json', 'x-html-review-token': server.token },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const raw = await res.text();

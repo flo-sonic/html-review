@@ -1,9 +1,9 @@
 ---
-name: human-review
+name: html-review
 description: Open an HTML file, Markdown file, or localhost page in the browser so the user can edit text directly and leave comments on specific parts, then send all edits and comments back to you. Use after writing or updating something the user will read — specs, plans, reports, newsletter drafts, landing pages, slide decks, and locally running web pages.
 ---
 
-# human-review
+# html-review
 
 The user reviews your HTML, Markdown, or localhost page in a real browser: they fix small things
 by typing, select anything to comment on it, and send you the whole batch at once.
@@ -27,21 +27,21 @@ keeping its formatting syntax.
 2. Open it for the user:
 
    ```sh
-   npx -y human-review path/to/file.html
+   npx -y html-review path/to/file.html
    ```
 
    For a page served by a local development server, open the real route instead
    of recreating it as a separate HTML file:
 
    ```sh
-   npx -y human-review http://localhost:3000/wiki
+   npx -y html-review http://localhost:3000/wiki
    ```
 
 3. Wait for feedback. This command blocks until the user hits Send in the
    browser, then prints their batch and exits:
 
    ```sh
-   npx -y human-review poll path/to/file.html
+   npx -y html-review poll path/to/file.html
    ```
 
    Run this through your agent's shell tool. The standalone CLI does not
@@ -93,7 +93,7 @@ keeping its formatting syntax.
    use it only after applying the feedback:
 
    ```sh
-   npx -y human-review poll path/to/file.html --ack
+   npx -y html-review poll path/to/file.html --ack
    ```
 
 Repeat 3–4 until the user says they are done.
@@ -102,7 +102,7 @@ Not sure whether feedback is already waiting — say, at the start of a new turn
 with no poll running? This answers instantly without blocking:
 
 ```sh
-npx -y human-review status path/to/file.html
+npx -y html-review status path/to/file.html
 ```
 
 It prints `{"status": "feedback-waiting"}` when a batch is ready for a poll,

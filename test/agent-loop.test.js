@@ -9,10 +9,10 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { SERVER_PROTOCOL } from "../src/paths.js";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "human-review-loop-"));
-process.env.HUMAN_REVIEW_STATE_DIR = path.join(tmp, "state");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "html-review-loop-"));
+process.env.HTML_REVIEW_STATE_DIR = path.join(tmp, "state");
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const env = { ...process.env, HUMAN_REVIEW_STATE_DIR: process.env.HUMAN_REVIEW_STATE_DIR };
+const env = { ...process.env, HTML_REVIEW_STATE_DIR: process.env.HTML_REVIEW_STATE_DIR };
 
 function request(server, method, route, body) {
   return new Promise((resolve, reject) => {
@@ -23,7 +23,7 @@ function request(server, method, route, body) {
         method,
         path: route,
         headers: {
-          "x-human-review-token": server.token || "",
+          "x-html-review-token": server.token || "",
           ...(body ? { "content-type": "application/json" } : {}),
         },
       },
@@ -64,7 +64,7 @@ function spawnServer() {
 }
 
 async function waitForServer(notPid) {
-  const record = path.join(process.env.HUMAN_REVIEW_STATE_DIR, "server.json");
+  const record = path.join(process.env.HTML_REVIEW_STATE_DIR, "server.json");
   for (let attempt = 0; attempt < 400; attempt += 1) {
     try {
       const saved = JSON.parse(fs.readFileSync(record, "utf8"));
@@ -129,7 +129,7 @@ test("status is idle before feedback, waiting after", async () => {
 test("a restarted server still delivers the sent batch", async () => {
   await stop(first);
   // Clear the dead server's record so nothing races against a stale port.
-  fs.rmSync(path.join(process.env.HUMAN_REVIEW_STATE_DIR, "server.json"), { force: true });
+  fs.rmSync(path.join(process.env.HTML_REVIEW_STATE_DIR, "server.json"), { force: true });
 
   const second = spawnServer();
   try {
@@ -166,7 +166,7 @@ test("an open-ended poll reconnects when the server is replaced underneath it", 
     await new Promise((r) => setTimeout(r, 300));
 
     await stop(third);
-    fs.rmSync(path.join(process.env.HUMAN_REVIEW_STATE_DIR, "server.json"), { force: true });
+    fs.rmSync(path.join(process.env.HTML_REVIEW_STATE_DIR, "server.json"), { force: true });
     fourth = spawnServer();
     const record = await waitForServer(thirdRecord.pid);
     assert.equal(poll.exitCode, null, `poll exited early: ${stderr}`);

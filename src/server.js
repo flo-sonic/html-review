@@ -38,18 +38,18 @@ const MIME = {
 const MAX_BODY = 24 * 1024 * 1024;
 const POLL_HEARTBEAT_MS = 15000;
 const WATCH_INTERVAL_MS = 400;
-const IDLE_SHUTDOWN_MS = Number(process.env.HUMAN_REVIEW_IDLE_MS || 45 * 60 * 1000);
+const IDLE_SHUTDOWN_MS = Number(process.env.HTML_REVIEW_IDLE_MS || 45 * 60 * 1000);
 /** A window with no live connection this long is treated as closed for good. */
 const SESSION_TTL_MS = 30 * 60 * 1000;
 /** After a tab says it is going away, how long a reload has to come back. */
-const CLOSE_GRACE_MS = Number(process.env.HUMAN_REVIEW_CLOSE_GRACE_MS || 4000);
+const CLOSE_GRACE_MS = Number(process.env.HTML_REVIEW_CLOSE_GRACE_MS || 4000);
 /** A session no tab ever connected to (the browser never opened) is dropped after this long. */
-const NEVER_OPENED_MS = Number(process.env.HUMAN_REVIEW_NEVER_OPENED_MS || 60 * 1000);
+const NEVER_OPENED_MS = Number(process.env.HTML_REVIEW_NEVER_OPENED_MS || 60 * 1000);
 /** A poll with no review open waits this long for one before giving up. */
-const NO_REVIEW_GRACE_MS = Number(process.env.HUMAN_REVIEW_NO_REVIEW_GRACE_MS || 10000);
+const NO_REVIEW_GRACE_MS = Number(process.env.HTML_REVIEW_NO_REVIEW_GRACE_MS || 10000);
 /** Edit text is capped so one pasted novel cannot bloat the state file; the cut is marked. */
 const EDIT_TEXT_CAP = 200000;
-const TRUNCATED_MARK = " …[truncated by human-review]";
+const TRUNCATED_MARK = " …[truncated by html-review]";
 
 const SUPERSEDED = {
   status: "superseded",
@@ -184,7 +184,7 @@ export function createServer() {
   /** The localhost page most recently served, for proxying its app's own requests. */
   let lastUrlPageKey = null;
   const watched = new Map(); // key -> { file }
-  const lastWritten = new Map(); // key -> content hash human-review itself wrote
+  const lastWritten = new Map(); // key -> content hash html-review itself wrote
 
   let lastActivity = Date.now();
   const touch = () => {
@@ -817,7 +817,7 @@ export function createServer() {
       // Our own callers always send the token; an app under review never
       // does. Anything else it asks for is its own, and goes to the app.
       const ours = STATIC[route] || route.startsWith("/artifact/") || route.startsWith("/s/") || route.startsWith("/events/");
-      if (!ours && !req.headers["x-human-review-token"]) {
+      if (!ours && !req.headers["x-html-review-token"]) {
         const appPage = appPageFor(req);
         if (appPage) return proxyToApp(req, res, new URL(`${route}${url.search}`, appPage.url));
       }
@@ -827,7 +827,7 @@ export function createServer() {
       // Header only — a token in a query string would leak into logs and
       // history. Constant-time compare, so timing can't narrow the secret.
       if (route.startsWith("/api/")) {
-        const provided = Buffer.from(String(req.headers["x-human-review-token"] || ""));
+        const provided = Buffer.from(String(req.headers["x-html-review-token"] || ""));
         const expected = Buffer.from(token);
         const ok = provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
         if (!ok) return json(res, 401, { error: "missing or invalid token" });
@@ -880,7 +880,7 @@ export function createServer() {
         const id = route.slice(3);
         if (!sessions.has(id)) {
           res.writeHead(404, { "content-type": "text/plain" });
-          return res.end("This review session has ended. Run human-review <target> again.");
+          return res.end("This review session has ended. Run html-review <target> again.");
         }
         seen(sessions.get(id));
         const shell = fs.readFileSync(path.join(here, "chrome.html"), "utf8");
@@ -948,7 +948,7 @@ export function createServer() {
           return res.end(injectSdk(html, key, sdkOptions));
         }
         if (page.kind === "url") {
-          const stagedPrefix = "__human_review_paste__/";
+          const stagedPrefix = "__html_review_paste__/";
           if (asset.startsWith(stagedPrefix)) {
             const name = asset.slice(stagedPrefix.length);
             if (!name || path.basename(name) !== name) {
@@ -1243,7 +1243,7 @@ export function createServer() {
           const saved = path.join(dir, name);
           fs.writeFileSync(saved, bytes);
           return json(res, 200, {
-            src: staged ? `/artifact/${viewToken}/${key}/__human_review_paste__/${name}` : `assets/${name}`,
+            src: staged ? `/artifact/${viewToken}/${key}/__html_review_paste__/${name}` : `assets/${name}`,
             ...(staged ? { stagedId: name } : {}),
           });
         }
@@ -1633,15 +1633,15 @@ process.on("exit", releaseServerSlot);
 export async function start(port = 0) {
   const claim = await claimServerSlot();
   if (!claim.proceed) {
-    const err = new Error("a human-review server is already running for this state directory");
+    const err = new Error("a html-review server is already running for this state directory");
     err.code = "EALREADY";
     throw err;
   }
   const { server, store, token, dispose } = createServer();
   return new Promise((resolve, reject) => {
-    // Without this, a busy HUMAN_REVIEW_PORT dies as an uncaught exception.
+    // Without this, a busy HTML_REVIEW_PORT dies as an uncaught exception.
     server.once("error", (err) => {
-      console.error(`human-review server could not listen on port ${port}: ${err.message}`);
+      console.error(`html-review server could not listen on port ${port}: ${err.message}`);
       reject(err);
     });
     server.listen(port, "127.0.0.1", () => {

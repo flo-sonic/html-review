@@ -38,7 +38,7 @@ export class DrawingHistory {
     this.limit = limit;
     this.pages = new Map();
   }
-  storageKey(key) { return `human-review:drawing-history:${key}`; }
+  storageKey(key) { return `html-review:drawing-history:${key}`; }
   save(key) {
     try { this.storage?.setItem(this.storageKey(key), JSON.stringify(this.pages.get(key))); } catch {}
   }

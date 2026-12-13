@@ -107,7 +107,7 @@ function writeThroughTmp(file, data, overrides) {
   // Merged per key, so a test can replace one call and still exercise the
   // real implementations of the others.
   const { rename, unlink, sleep } = { ...REAL, ...overrides };
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.human-review.tmp`;
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.html-review.tmp`;
   fs.writeFileSync(tmp, data, { flag: "wx" });
   try {
     for (let attempt = 0; ; attempt++) {
@@ -413,7 +413,7 @@ export class Store {
     return found ? page : null;
   }
 
-  /** What human-review itself last wrote to the file, so a later open can tell the user's autosave from someone else's write. */
+  /** What html-review itself last wrote to the file, so a later open can tell the user's autosave from someone else's write. */
   setSavedHash(key, savedHash) {
     const page = this.page(key);
     if (!page || page.savedHash === savedHash) return page;
